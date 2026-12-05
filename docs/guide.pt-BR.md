@@ -349,7 +349,9 @@ Um agente pode sugerir mudanças no próprio perfil com `propose_agent_update`. 
 | Autonomia | O que acontece com a proposta |
 |---|---|
 | **desligada** (padrão) | fica pendente até você aprovar |
-| **ligada** | é aplicada na hora como nova versão (e continua no histórico) |
+| **ligada** | aplica na hora **só** se for ajuste de número ou sim/não numa configuração que já existe (ex.: `max_respostas: 3 → 5`); o resto fica pendente como na desligada |
+
+Com ou sem autonomia, **mudança nas instruções (`system_prompt`), na descrição ou qualquer texto novo (inclusive chave de configuração nova) sempre espera a sua aprovação.** Motivo: o agente lê conteúdo de fora (documentos, e-mails, páginas, mensagens), e um texto malicioso poderia convencê-lo a reescrever as próprias instruções de vez. A resposta da proposta traz `review_required` com o que travou. Ajustes aplicados pela autonomia aparecem no histórico com `reviewed_by = autonomy`.
 
 Pedidos no chat, com a chave admin:
 
@@ -368,6 +370,10 @@ Pedidos no chat, com a chave admin:
 → `review_agent_update`
 
 **Travas de segurança:** o agente **nunca** consegue ligar a própria autonomia nem mudar as próprias permissões ou coleções. Esses campos são ignorados nas propostas dele, e as tools de gestão exigem o escopo `agents:manage`.
+
+**Não dê `agents:manage` nem `admin` a um agente que lê conteúdo de fora.** Com esses escopos ele edita outros agentes direto (`update_agent`), sem passar por proposta; se for manipulado, leva os outros junto.
+
+Aprovar ou rejeitar é pelo chat (`list_agent_proposals` → `review_agent_update`) ou pela REST (`/agents/proposals`); a dashboard mostra quantas propostas estão pendentes.
 
 ## 10. Usar pela API REST
 

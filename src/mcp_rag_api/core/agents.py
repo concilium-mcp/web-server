@@ -10,6 +10,12 @@ from ..security import KBError, NotFound, PermissionDenied, Principal, create_ap
 
 # Campos que só mudam por ação de quem tem agents:manage — nunca por proposta do próprio agente.
 PROTECTED_CONFIG_KEYS = {"auto_apply_updates"}
+# Campos de texto livre do perfil: o load_agent entrega ao modelo junto com as instruções, então uma
+# proposta do próprio agente que mexe neles nunca aplica sozinha, nem com autonomia ligada (relato da
+# Capri Security, 2026-12: prompt injection indireta + autonomia sequestrava o agente de vez).
+REVIEW_REQUIRED_FIELDS = ("description", "system_prompt")
+# Valor de reviewed_by quando a autonomia aplica uma proposta sem pessoa no circuito.
+AUTONOMY_REVIEWER = "autonomy"
 PROFILE_FIELDS = ("name", "description", "system_prompt", "config", "allowed_collections", "scopes")
 _ELEVATED_SCOPES = {"admin", "agents:manage"}
 
@@ -90,8 +96,10 @@ async def _apply(
     actor: str,
     change_note: str,
     proposal_id: int | None = None,
+    reviewer: str | None = None,
 ) -> dict:
-    """Aplica mudanças ao perfil, incrementa a versão e grava um snapshot completo em agent_versions."""
+    """Aplica mudanças ao perfil, incrementa a versão e grava um snapshot completo em agent_versions.
+    Com proposal_id, `reviewer` vai para reviewed_by (padrão: o actor que aplicou)."""
     new = {f: agent[f] for f in PROFILE_FIELDS}
     for f, v in changes.items():
         if f == "config":
@@ -152,7 +160,7 @@ async def _apply(
             """,
             proposal_id,
             *snapshot,
-            actor,
+            reviewer or actor,
         )
     await audit(
         conn, actor, "agent.update", row["slug"], version=row["version"], note=change_note, fields=sorted(changes)
@@ -413,6 +421,28 @@ async def revoke_agent_key(p: Principal, key_prefix: str) -> dict:
 # ---------------------------------------------------------------- propostas do próprio agente
 
 
+def _is_number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)  # bool é subclasse de int
+
+
+def _needs_review(current_config: dict[str, Any], changes: dict[str, Any]) -> list[str]:
+    """O que impede a autonomia de aplicar a proposta sozinha (lista ordenada; vazia = pode aplicar).
+
+    Só passa trocar o valor de uma chave de config que já existe, com antigo e novo ambos booleanos ou
+    ambos números: isso não traz texto novo. Texto livre (system_prompt, description, qualquer string,
+    nome de chave nova), remoção, troca de tipo e valor estruturado carregam instrução e vão para revisão.
+    """
+    blocked = [f for f in REVIEW_REQUIRED_FIELDS if f in changes]
+    for key, new in (changes.get("config") or {}).items():
+        old = current_config.get(key)
+        same_kind = key in current_config and (
+            (isinstance(old, bool) and isinstance(new, bool)) or (_is_number(old) and _is_number(new))
+        )
+        if not same_kind:
+            blocked.append(f"config.{key}")
+    return sorted(blocked)
+
+
 async def propose_agent_update(
     p: Principal,
     change_note: str,
@@ -452,21 +482,42 @@ async def propose_agent_update(
             change_note,
             p.actor,
         )
-        await audit(conn, p.actor, "agent.propose", agent["slug"], proposal_id=proposal_id)
-        if agent["config"].get("auto_apply_updates"):
-            profile = await _apply(conn, agent, changes, p.actor, change_note, proposal_id=proposal_id)
+        autonomy = bool(agent["config"].get("auto_apply_updates"))
+        review_required = _needs_review(dict(agent["config"]), changes) if autonomy else []
+        auto_applied = autonomy and not review_required
+        await audit(
+            conn,
+            p.actor,
+            "agent.propose",
+            agent["slug"],
+            proposal_id=proposal_id,
+            auto_applied=auto_applied,
+            review_required=review_required,
+        )
+        if auto_applied:
+            profile = await _apply(
+                conn, agent, changes, p.actor, change_note, proposal_id=proposal_id, reviewer=AUTONOMY_REVIEWER
+            )
             return {
                 "proposal_id": proposal_id,
                 "status": "applied",
                 "version": profile["version"],
                 "ignored_fields": ignored,
             }
-    return {
+    out: dict[str, Any] = {
         "proposal_id": proposal_id,
         "status": "proposed",
         "ignored_fields": ignored,
-        "message": "Proposta registrada; aguarda aprovação de quem gerencia os agentes.",
+        "message": "Proposta registrada; aguarda aprovação de quem gerencia os agentes "
+        "(list_agent_proposals / review_agent_update ou REST /agents/proposals).",
     }
+    if review_required:
+        out["review_required"] = review_required
+        out["message"] = (
+            "Com autonomia, só ajustes de número ou sim/não em configurações que já existem aplicam "
+            "sozinhos; instruções, descrição e qualquer texto novo passam por revisão humana. " + out["message"]
+        )
+    return out
 
 
 async def list_proposals(p: Principal, slug: str | None = None) -> list[dict]:

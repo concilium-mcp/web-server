@@ -161,10 +161,13 @@ async def test_proposals_autonomy_and_protected_fields():
     with pytest.raises(KBError):
         await agents.propose_agent_update(agent, "tentar", config={"auto_apply_updates": True})
 
-    # usuário liga a autonomia pelo "chat": proposta aplica na hora
+    # usuário liga a autonomia pelo "chat": mudança nas instruções continua pendente (relato da Capri
+    # Security) e só sai depois da revisão humana
     await agents.set_agent_autonomy(ADMIN, "financeiro", True)
     auto = await agents.propose_agent_update(agent, "ajuste", system_prompt="v3")
-    assert auto["status"] == "applied"
+    assert auto["status"] == "proposed" and auto["review_required"] == ["system_prompt"]
+    assert (await agents.get_agent(ADMIN, "financeiro"))["agent"]["system_prompt"] == "v2"
+    await agents.review_agent_update(ADMIN, auto["proposal_id"], True)
     assert (await agents.get_agent(ADMIN, "financeiro"))["agent"]["system_prompt"] == "v3"
 
     # restaurar versão 2

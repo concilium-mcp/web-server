@@ -638,7 +638,9 @@ async def propose_agent_update(
     description: str | None = None,
     config: dict[str, Any] | None = None,
 ) -> dict:
-    """Propõe mudança no SEU perfil; aplica na hora só se a autoatualização estiver ligada."""
+    """Propõe mudança no SEU perfil. Fica pendente para revisão humana; com autonomia ligada, aplica na
+    hora só ajustes de número ou sim/não em chaves de config que já existem (instruções, descrição e
+    qualquer texto novo sempre passam por revisão)."""
     return await agents.propose_agent_update(
         await current_principal(ctx), change_note, system_prompt, description, config
     )
@@ -694,7 +696,9 @@ async def update_agent(
 
 @tool
 async def set_agent_autonomy(ctx: Context, slug: str, auto_apply_updates: bool, note: str | None = None) -> dict:
-    """Liga/desliga a aplicação automática das propostas do agente. Decisão só do usuário."""
+    """Liga/desliga a autonomia: propostas do agente que só ajustam número ou sim/não em chaves de config
+    existentes aplicam sem aprovação. Instruções, descrição e texto novo sempre passam por revisão.
+    Decisão só do usuário."""
     return await agents.set_agent_autonomy(await current_principal(ctx), slug, auto_apply_updates, note)
 
 
@@ -1102,7 +1106,8 @@ def design_agent(pedido: str = "") -> str:
    - regras: o que ele deve sempre fazer e o que nunca pode fazer
    - quais coleções da base ele usa (use list_collections para mostrar as opções)
    - permissões: só consultar (read) ou também inserir/atualizar documentos (read, write)
-   - se ele pode se autoatualizar sem aprovação (padrão: não)
+   - se ele pode ajustar sozinho, sem aprovação, configurações simples (número ou sim/não) que já
+     existem (padrão: não; instruções e descrição sempre passam por revisão)
    - memórias ou tarefas iniciais que ele já deve ter
 2. Proponha um slug curto e escreva o system_prompt completo, em segunda pessoa, claro e objetivo.
 3. Mostre o perfil montado (slug, nome, descrição, system_prompt, coleções, escopos, autonomia) e

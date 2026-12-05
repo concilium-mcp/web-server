@@ -94,6 +94,7 @@ function agentCreateForm(collections) {
         ${folderPickerHtml("a-cols", collections)}
         <span class="form-label">${t("agents.permissions")}</span>
         ${accessPresetsHtml("a", "write")}
+        <span class="form-help">${t("agents.elevatedScopeWarn")}</span>
       </div>
 
       ${disclosure({
@@ -350,6 +351,7 @@ function manageProfileHtml(a) {
     <div class="form-field">
       <span class="form-label">${t("agents.permissions")}</span>
       ${accessPresetsHtml("e", preset)}
+      <span class="form-help">${t("agents.elevatedScopeWarn")}</span>
     </div>
     ${disclosure({
       id: "e-advanced",

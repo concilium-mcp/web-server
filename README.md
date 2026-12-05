@@ -56,7 +56,7 @@ What Concilium gives you is **the right context**, not a smaller bill. In our ow
 **🤖 Agent registry with memory**
 - Agent profiles with system prompts, scopes and the collections each agent may access
 - Persistent memories, session summaries and tasks: `load_agent` restores everything in a new chat
-- Human-in-the-loop governance: agents **propose** profile changes, people approve them, and autonomy is opt-in per agent
+- Human-in-the-loop governance: agents **propose** profile changes, people approve them, and opt-in autonomy only covers simple number/yes-no setting tweaks (instructions and descriptions always need a human)
 
 **🕸️ Knowledge graph**
 - Interactive graph of explicit links and semantic-similarity edges
@@ -252,6 +252,10 @@ Concilium is self-hosted: notes, vectors and agent memories live in your own Pos
 
 **Which embedding models are supported?**
 Voyage AI (`voyage-3.5`), OpenAI (`text-embedding-3-small`), Hugging Face Inference (`BAAI/bge-m3`) and local `BAAI/bge-m3` via sentence-transformers. All of them use 1024 dimensions.
+
+## Security
+
+Found a vulnerability? Please report it privately — see [SECURITY.md](SECURITY.md).
 
 ## License
 

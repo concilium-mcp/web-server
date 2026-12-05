@@ -55,7 +55,7 @@ O que o Concilium entrega é **o contexto certo**, não uma conta menor. No noss
 **🤖 Registro de agentes com memória**
 - Perfis de agente com system prompt, escopos e as coleções que cada um pode acessar
 - Memórias persistentes, resumos de sessão e tarefas: o `load_agent` restaura tudo num chat novo
-- Governança com humano no circuito: o agente **propõe** mudanças no próprio perfil, pessoas aprovam, e a autonomia é ligada agente por agente
+- Governança com humano no circuito: o agente **propõe** mudanças no próprio perfil, pessoas aprovam, e a autonomia (opcional, por agente) só cobre ajustes simples de configuração de número ou sim/não (instruções e descrição sempre passam por uma pessoa)
 
 **🕸️ Grafo de conhecimento**
 - Grafo interativo com links explícitos e arestas de similaridade semântica
@@ -250,6 +250,10 @@ O Concilium é self-hosted: notas, vetores e memórias dos agentes ficam no seu 
 
 **Quais modelos de embedding são suportados?**
 Voyage AI (`voyage-3.5`), OpenAI (`text-embedding-3-small`), Hugging Face Inference (`BAAI/bge-m3`) e `BAAI/bge-m3` local via sentence-transformers. Todos usam 1024 dimensões.
+
+## Segurança
+
+Achou uma vulnerabilidade? Relate em privado — veja o [SECURITY.md](SECURITY.md).
 
 ## Licença
 
