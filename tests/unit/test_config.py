@@ -62,6 +62,7 @@ def test_check_config_ok_sem_chave_quando_provider_fake(monkeypatch, settings_en
 def test_check_config_avisa_public_url_padrao_e_auth_desligada(monkeypatch, settings_env):
     monkeypatch.setenv("EMBEDDING_PROVIDER", "fake")
     monkeypatch.setenv("KB_AUTH_DISABLED", "true")
+    monkeypatch.setenv("KB_BIND_HOST", "127.0.0.1")  # auth desligada só sobe em loopback (plan-server-11)
     warnings = check_config()
     assert any("PUBLIC_URL" in w for w in warnings)
     assert any("KB_AUTH_DISABLED" in w for w in warnings)
@@ -75,6 +76,7 @@ def test_default_database_url_has_no_credentials():
 def test_check_config_refuses_auth_disabled_with_public_url(monkeypatch, settings_env, public_url):
     monkeypatch.setenv("EMBEDDING_PROVIDER", "fake")
     monkeypatch.setenv("KB_AUTH_DISABLED", "true")
+    monkeypatch.setenv("KB_BIND_HOST", "127.0.0.1")  # auth desligada só sobe em loopback (plan-server-11)
     monkeypatch.setenv("PUBLIC_URL", public_url)
     with pytest.raises(RuntimeError, match="KB_AUTH_DISABLED"):
         check_config()
@@ -84,6 +86,7 @@ def test_check_config_refuses_auth_disabled_with_public_url(monkeypatch, setting
 def test_check_config_allows_auth_disabled_locally(monkeypatch, settings_env, public_url):
     monkeypatch.setenv("EMBEDDING_PROVIDER", "fake")
     monkeypatch.setenv("KB_AUTH_DISABLED", "true")
+    monkeypatch.setenv("KB_BIND_HOST", "127.0.0.1")  # auth desligada só sobe em loopback (plan-server-11)
     monkeypatch.setenv("PUBLIC_URL", public_url)
     assert any("KB_AUTH_DISABLED" in w for w in check_config())
 

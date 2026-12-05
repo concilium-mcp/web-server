@@ -15,6 +15,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import db
 from .api import router
+from .auth_guard import AUTH_DISABLED_BANNER, AUTH_DISABLED_HEADER, AuthDisabledGuard
 from .config import EMBEDDING_DIM, check_config, get_settings, oauth_issue
 from .core import graph, trello
 from .core.cleanup import cleanup_all
@@ -68,6 +69,8 @@ def _log_boot_summary() -> None:
         "cifrados" if s.dash_totp_encryption_key else "texto puro",
         s.public_url,
     )
+    if s.kb_auth_disabled:
+        logger.critical(AUTH_DISABLED_BANNER)
 
 
 CLEANUP_INTERVAL_SECONDS = 6 * 60 * 60
@@ -218,7 +221,9 @@ async def version_conflict_handler(_request: Request, exc: VersionConflict) -> J
 async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
     """Loga 500s não tratados e responde JSON genérico (sem expor detalhes internos)."""
     logger.exception("erro 500 não tratado em %s %s: %s", request.method, request.url.path, exc)
-    return JSONResponse(status_code=500, content={"detail": "Erro interno do servidor."})
+    # este handler fica fora do AuthDisabledGuard: o header vai aqui
+    headers = {AUTH_DISABLED_HEADER: "true"} if get_settings().kb_auth_disabled else None
+    return JSONResponse(status_code=500, content={"detail": "Erro interno do servidor."}, headers=headers)
 
 
 class RequireBearer:
@@ -325,3 +330,5 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 # Montado por último: as rotas REST têm prioridade; /mcp cai no app do MCP.
 app.mount("/", RequireBearer(mcp_app))
+# Guard por último: o mais externo dos nossos (o ServerErrorMiddleware do Starlette fica por fora).
+app.add_middleware(AuthDisabledGuard, auth_disabled=lambda: get_settings().kb_auth_disabled)

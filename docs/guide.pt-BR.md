@@ -373,6 +373,8 @@ Pedidos no chat, com a chave admin:
 
 **Não dê `agents:manage` nem `admin` a um agente que lê conteúdo de fora.** Com esses escopos ele edita outros agentes direto (`update_agent`), sem passar por proposta; se for manipulado, leva os outros junto.
 
+**Memória compartilhada** (`shared=true`, que aparece no `recall` de todos os agentes) só é criada, corrigida ou apagada por quem gerencia agentes sem restrição de coleção (ex.: `add_agent_memory` com a chave admin). O próprio agente guarda só memórias privadas.
+
 Aprovar ou rejeitar é pelo chat (`list_agent_proposals` → `review_agent_update`) ou pela REST (`/agents/proposals`); a dashboard mostra quantas propostas estão pendentes.
 
 ## 10. Usar pela API REST

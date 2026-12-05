@@ -18,7 +18,7 @@ def settings_env(monkeypatch):
         get_settings.cache_clear()
 
 
-@pytest.mark.parametrize("bind", ["0.0.0.0", "10.0.0.5", "::"])
+@pytest.mark.parametrize("bind", ["0.0.0.0", "10.0.0.5", "::", ""])  # vazio: uvicorn direto (plan-server-11)
 def test_auth_disabled_refused_when_bound_outside_loopback(monkeypatch, settings_env, bind):
     monkeypatch.setenv("EMBEDDING_PROVIDER", "fake")
     monkeypatch.setenv("KB_AUTH_DISABLED", "true")
@@ -27,8 +27,8 @@ def test_auth_disabled_refused_when_bound_outside_loopback(monkeypatch, settings
         check_config()
 
 
-@pytest.mark.parametrize("bind", ["127.0.0.1", "localhost", ""])
-def test_auth_disabled_allowed_on_loopback_or_unknown_bind(monkeypatch, settings_env, bind):
+@pytest.mark.parametrize("bind", ["127.0.0.1", "localhost", "::1"])
+def test_auth_disabled_allowed_on_loopback(monkeypatch, settings_env, bind):
     monkeypatch.setenv("EMBEDDING_PROVIDER", "fake")
     monkeypatch.setenv("KB_AUTH_DISABLED", "true")
     monkeypatch.setenv("KB_BIND_HOST", bind)

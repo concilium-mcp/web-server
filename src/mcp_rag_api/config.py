@@ -1,4 +1,3 @@
-import os
 import shutil
 from functools import lru_cache
 from importlib.resources import files
@@ -8,6 +7,8 @@ from urllib.parse import urlparse
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from .auth_guard import check_bind_host
 
 # Dimensão fixa do vetor no schema (migrations/001_init.sql, embutida no pacote). Todos os
 # provedores são configurados para ela.
@@ -196,12 +197,8 @@ def check_config() -> list[str]:
     public = urlparse(s.public_url).hostname not in LOCAL_HOSTS
     # KB_BIND_HOST é gravado pelo `serve` e pelo CMD do Dockerfile: PUBLIC_URL local não garante
     # que o processo só escute em loopback (o padrão é 0.0.0.0, ou seja, a rede inteira)
-    bind_host = os.environ.get("KB_BIND_HOST", "").strip()
-    if s.kb_auth_disabled and bind_host and bind_host not in LOCAL_HOSTS:
-        raise RuntimeError(
-            f"KB_AUTH_DISABLED=true só é aceito escutando em loopback; o servidor está em {bind_host}. "
-            "Use --host 127.0.0.1 (ou desligue KB_AUTH_DISABLED)."
-        )
+    # vazio também recusa (uvicorn direto, sem declarar o host); o AuthDisabledGuard confere o socket
+    check_bind_host(s.kb_auth_disabled)
     if s.kb_auth_disabled and public:
         # auth desligada com URL pública = API e MCP abertos como admin para a internet
         raise RuntimeError(
