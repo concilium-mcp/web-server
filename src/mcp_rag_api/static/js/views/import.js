@@ -22,7 +22,8 @@ let active = null;
 // destino do modo arquivos: <option>s e parser vêm da tela de notas (mesmos locais do "Nova nota")
 let target = null;
 
-/* opts: { locations: html dos <option> "coleção|pasta" (vazio = sem coleção), selected, parseLoc } */
+/* opts: { locations: html dos <option> "coleção|pasta" (vazio = sem coleção), selected, parseLoc,
+   vaultOnly: aberto pela tela Integrações, sem a escolha entre arquivos e vault } */
 async function openImportModal(opts = {}) {
   target = opts.locations ? opts : null;
   document.getElementById("obsidian-import-modal")?.remove();
@@ -41,7 +42,7 @@ async function openImportModal(opts = {}) {
     submitIcon: "folder-input",
     width: 640,
     body: `
-      <div class="scope-grid two">
+      <div class="scope-grid two ${opts.vaultOnly ? "hidden" : ""}">
         ${mode("files", "import.modeFiles", target ? "import.modeFilesDesc" : "import.modeFilesNoFolder", Boolean(target), !target)}
         ${mode("vault", "import.modeVault", "import.modeVaultDesc", !target)}
       </div>

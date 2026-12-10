@@ -61,7 +61,8 @@ async def test_location_tree_counts(tree):
     assert (mine["Setor A"]["documents"], mine["Setor A"]["total"]) == (1, 3)
     assert (mine["Setor A/Sub"]["documents"], mine["Setor A/Sub"]["total"]) == (2, 2)
     assert mine["Setor B"]["total"] == 1
-    assert {"name": COLLECTION, "documents": 5} in data["collections"]
+    here = next(c for c in data["collections"] if c["name"] == COLLECTION)
+    assert here["documents"] == 5 and here["id"]
 
 
 async def test_unknown_folder_is_not_found(tree):

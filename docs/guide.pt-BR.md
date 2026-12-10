@@ -425,6 +425,28 @@ curl -s -X PUT $API/agents/suporte/autonomy -H "Authorization: Bearer $KEY" -H "
   -d '{"auto_apply_updates": true}'
 ```
 
+### Receber avisos (webhook, Slack, Discord, Teams, Telegram)
+
+Na dashboard, em **Integrações** (admin), escolha o destino, os eventos e, se quiser, uma pasta principal. Conectar manda um aviso de teste e só salva se o destino aceitar. É preciso ter `INTEGRATIONS_ENCRYPTION_KEY` no servidor. n8n, Make e Zapier recebem o mesmo formato do webhook:
+
+```json
+{
+  "id": "f3f68ddf-…",
+  "event": "card.done",
+  "occurred_at": "2026-12-10T16:38:19+00:00",
+  "actor": "dash:ana",
+  "target_id": "94a6e7fb-…",
+  "data": { "title": "Publicar site", "board": "Site", "column": "Feito", "collection": "Acme" },
+  "url": "https://seu-dominio/dashboard"
+}
+```
+
+- **Eventos:** `card.created`, `card.moved`, `card.review`, `card.done`, `card.blocked` (com `reason`), `note.created`, `note.updated` e `ping` (o teste). Edições seguidas da mesma nota viram um aviso só, depois de 5 minutos.
+- **Conteúdo:** o texto da nota ou do cartão não é enviado.
+- **Assinatura:** `X-Concilium-Signature` é `sha256=` mais o HMAC-SHA256 do corpo, com o segredo mostrado ao conectar.
+- **Repetição:** se o destino falhar, há até 6 tentativas com espera crescente. Um aviso pode chegar mais de uma vez: use o `id` para descartar repetidos.
+- **Rede interna:** endereços internos e `http` são recusados. Se o destino roda na sua rede (ex.: n8n no mesmo servidor), defina `OUTGOING_ALLOW_PRIVATE=true`.
+
 ## 11. Referência
 
 ### Escopos

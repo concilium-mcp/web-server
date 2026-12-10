@@ -75,6 +75,9 @@ class Settings(BaseSettings):
     integrations_encryption_key: str = ""
     # Intervalo do worker que envia a fila de espelho (segundos).
     sync_interval_seconds: int = Field(default=5, ge=1, le=300)
+    # Avisos de saída (webhook, n8n…): aceita destino em rede interna e http. Ligue só se o destino roda
+    # na sua rede: o servidor passa a fazer POST em endereços internos escolhidos por um admin.
+    outgoing_allow_private: bool = False
     # Base da API do Trello (troca só em teste local, apontando para um Trello falso).
     trello_api_url: str = "https://api.trello.com/1"
 

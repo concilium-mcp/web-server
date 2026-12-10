@@ -17,7 +17,7 @@ from . import db
 from .api import router
 from .auth_guard import AUTH_DISABLED_BANNER, AUTH_DISABLED_HEADER, AuthDisabledGuard
 from .config import EMBEDDING_DIM, check_config, get_settings, oauth_issue
-from .core import graph, trello
+from .core import graph, outgoing, trello
 from .core.cleanup import cleanup_all
 from .core.dash_auth import DashUser
 from .core.embeddings import close_embedder, get_embedder
@@ -104,12 +104,15 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             cleanup = asyncio.create_task(_periodic_cleanup())
             # fila de espelho dos quadros (plan-web-37d): envia o que mudou aqui para o Trello
             mirror = asyncio.create_task(trello.worker())
+            # avisos de saída: webhook, Slack, Discord, Teams, Telegram
+            notices = asyncio.create_task(outgoing.worker())
             try:
                 yield
             finally:
                 warm.cancel()
                 cleanup.cancel()
                 mirror.cancel()
+                notices.cancel()
     finally:
         await close_embedder()
 

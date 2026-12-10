@@ -21,7 +21,8 @@ from ..security import KBError, NotFound, Principal
 from .documents import parse_uuid
 
 ENC_PREFIX = "enc:v1:"
-PROVIDERS = ("trello", "notion")
+# os que enviam avisos (core/outgoing.py) entram pelo mesmo cadastro; a lista é a do CHECK da migração 015
+PROVIDERS = ("trello", "notion", "webhook", "n8n", "make", "zapier", "slack", "discord", "teams", "telegram")
 
 
 def _cipher() -> AESGCM:
@@ -32,6 +33,11 @@ def _cipher() -> AESGCM:
             "antes de conectar uma integração: as credenciais só são guardadas cifradas."
         )
     return AESGCM(hashlib.sha256(b"concilium-integrations-v1\0" + key.encode()).digest())
+
+
+def require_key() -> None:
+    """Recusa cedo quando falta a chave de cifra, antes de falar com o serviço de fora."""
+    _cipher()
 
 
 def seal(data: dict[str, Any], integration_id: uuid.UUID) -> str:
@@ -67,7 +73,14 @@ async def list_integrations(p: Principal) -> list[dict]:
     return [_public(r) for r in rows]
 
 
-async def save_integration(p: Principal, provider: str, label: str, credentials: dict[str, Any], account: dict) -> dict:
+async def save_integration(
+    p: Principal,
+    provider: str,
+    label: str,
+    credentials: dict[str, Any],
+    account: dict,
+    settings: dict[str, Any] | None = None,
+) -> dict:
     """Grava (ou troca as credenciais de) uma integração do provedor — uma conta por provedor por enquanto."""
     p.require("admin")
     if provider not in PROVIDERS:
@@ -82,22 +95,25 @@ async def save_integration(p: Principal, provider: str, label: str, credentials:
         if row:
             await conn.execute(
                 "UPDATE integrations SET label = $2, credentials = $3, account = $4, last_ok_at = now(), "
-                "last_error = NULL WHERE id = $1",
+                "last_error = NULL, settings = $5 WHERE id = $1",
                 iid,
                 label,
                 sealed,
                 account,
+                settings or {},
             )
         else:
             await conn.execute(
-                "INSERT INTO integrations (id, provider, label, credentials, account, created_by, last_ok_at) "
-                "VALUES ($1, $2, $3, $4, $5, $6, now())",
+                "INSERT INTO integrations "
+                "(id, provider, label, credentials, account, created_by, settings, last_ok_at) "
+                "VALUES ($1, $2, $3, $4, $5, $6, $7, now())",
                 iid,
                 provider,
                 label,
                 sealed,
                 account,
                 p.actor,
+                settings or {},
             )
         await audit(conn, p.actor, "integration.save", str(iid), provider=provider, label=label)
     return await get_integration(p, str(iid))
@@ -129,6 +145,11 @@ async def disconnect(p: Principal, integration_id: str) -> dict:
         await conn.execute(
             "UPDATE integrations SET disabled_at = now(), credentials = 'apagada' "
             "WHERE id = $1 AND disabled_at IS NULL",
+            iid,
+        )
+        await conn.execute(
+            "UPDATE outgoing_queue SET done_at = now(), error = 'desconectada' "
+            "WHERE integration_id = $1 AND done_at IS NULL",
             iid,
         )
         n = await conn.execute("UPDATE board_links SET mode = 'import' WHERE integration_id = $1", iid)

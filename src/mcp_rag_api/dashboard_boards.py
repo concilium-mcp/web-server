@@ -14,7 +14,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from .config import get_settings
-from .core import boards, integrations, trello, usage
+from .core import boards, integrations, outgoing, trello, usage
 from .core.dash_auth import DashUser
 from .dashboard_api import current_user, require_admin, require_csrf_header, require_editor
 from .db import pool
@@ -142,6 +142,32 @@ async def list_integrations(user: DashUser = Depends(current_user)) -> dict:
 @router.post("/integrations/trello")
 async def connect_trello(body: TrelloConnectIn, user: DashUser = Depends(require_admin)) -> dict:
     return await trello.connect(_admin(user), body.key, body.token, body.secret)
+
+
+class NoticesIn(BaseModel):
+    events: list[str]
+    collection_id: str | None = None
+
+
+class OutgoingConnectIn(NoticesIn):
+    url: str = Field(default="", max_length=2000)
+    token: str = Field(default="", max_length=200)
+    chat_id: str = Field(default="", max_length=100)
+
+
+@router.post("/integrations/outgoing/{provider}")
+async def connect_outgoing(provider: str, body: OutgoingConnectIn, user: DashUser = Depends(require_admin)) -> dict:
+    return await outgoing.connect(_admin(user), provider, **body.model_dump())
+
+
+@router.put("/integrations/{integration_id}/notices")
+async def update_notices(integration_id: str, body: NoticesIn, user: DashUser = Depends(require_admin)) -> dict:
+    return await outgoing.update_settings(_admin(user), integration_id, body.events, body.collection_id)
+
+
+@router.post("/integrations/{integration_id}/test")
+async def test_outgoing(integration_id: str, user: DashUser = Depends(require_admin)) -> dict:
+    return await outgoing.test(_admin(user), integration_id)
 
 
 @router.delete("/integrations/{integration_id}")

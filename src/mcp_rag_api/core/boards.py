@@ -25,7 +25,7 @@ import asyncpg
 from ..config import get_settings
 from ..db import pool, record, records
 from ..security import KBError, NotFound, PermissionDenied, Principal
-from . import documents, folders
+from . import documents, folders, outgoing
 from .documents import parse_uuid
 
 ROLES = ("backlog", "ready", "doing", "review", "done")
@@ -214,6 +214,7 @@ async def _event(
     )
     if not actor.startswith("integration:"):
         await enqueue_mirror(conn, board_id, card_id, kind, note)
+    await outgoing.enqueue_card(conn, card_id, actor, kind, changes)
 
 
 # alvo da fila de espelho por tipo de evento (o worker relê o estado atual: a fila só diz "o que mudou")

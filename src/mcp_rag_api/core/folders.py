@@ -155,7 +155,11 @@ async def location_tree(p: Principal) -> dict:
     for f in items:
         f["documents"] = direct.get(f["id"], 0)
         f["total"] = total(f)
-    collections = [{"name": c["name"], "documents": c["documents"]} for c in await documents.list_collections(p)]
+    ids = {r["name"]: str(r["id"]) for r in await pool().fetch("SELECT id, name FROM collections")}
+    collections = [
+        {"id": ids.get(c["name"]), "name": c["name"], "documents": c["documents"]}
+        for c in await documents.list_collections(p)
+    ]
     return {"collections": collections, "folders": items}
 
 

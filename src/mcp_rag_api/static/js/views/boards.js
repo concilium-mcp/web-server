@@ -6,7 +6,7 @@ import { api } from "../api.js";
 import { t } from "../i18n.js";
 import { icon, loadIcons } from "../icons.js";
 import { escHtml, fmtDate, fmtAgo, modalShell, bindModal, uiConfirm, uiError, helpTip } from "../ui.js";
-import { state } from "../state.js";
+import { state, store } from "../state.js";
 import { emit } from "../events.js";
 import { agentAvatar } from "../agent-avatar.js";
 
@@ -18,6 +18,8 @@ const view = {
   board: null,
   tab: "board", // board | logs
   loc: "", // filtro da lista: "" = todas | "<coleção>" | "<coleção>/<caminho>"
+  layout: store.get("concilium.boards-layout") === "grid" ? "grid" : "list", // list (tabela) | grid (quadrados)
+  sort: { key: "name", dir: 1 }, // ordem da tabela
   timer: null,
   dragging: false,
   log: { card_id: "", actor: "", kind: "", since: "", until: "", events: [], next: null },
@@ -62,6 +64,11 @@ async function renderBoardList(main) {
       <div class="boards-toolbar">
         <select class="input boards-loc" id="boards-loc" aria-label="${t("boards.where")}"></select>
         <span class="grow"></span>
+        <label class="boards-layout"><span id="boards-layout-icon"></span>
+          <select id="boards-layout" aria-label="${t("boards.layout")}">
+            <option value="list">${t("boards.layout.list")}</option>
+            <option value="grid">${t("boards.layout.grid")}</option>
+          </select></label>
         ${canEdit() ? `<button class="btn hidden" id="board-import">${icon("download", 14)}<span>${t("boards.importTrello")}</span></button>` : ""}
         ${canEdit() ? `<button class="btn primary" id="board-new">${icon("plus")}<span>${t("boards.new")}</span></button>` : ""}
       </div>
@@ -96,30 +103,38 @@ async function renderBoardList(main) {
       loadIcons(box);
       return;
     }
-    const groups = new Map();
-    for (const b of list) {
-      const k = locOf(b);
-      if (!groups.has(k)) groups.set(k, []);
-      groups.get(k).push(b);
-    }
-    box.innerHTML = [...groups.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(
-        ([loc, bs]) => `
-        <div class="boards-group">
-          <div class="boards-group-head">${icon("folder", 14)}<span>${escHtml(loc.replaceAll("/", " › "))}</span></div>
-          ${bs.map(boardRow).join("")}
-        </div>`,
-      )
-      .join("");
+    box.innerHTML = view.layout === "grid" ? boardGrid(list) : boardTable(list);
     loadIcons(box);
   };
+  const layoutSel = document.getElementById("boards-layout");
+  const paintLayoutIcon = () => {
+    const slot = document.getElementById("boards-layout-icon");
+    slot.innerHTML = icon(view.layout === "grid" ? "layout-grid" : "list", 15);
+    loadIcons(slot);
+  };
+  layoutSel.value = view.layout;
+  paintLayoutIcon();
   paint();
   sel.addEventListener("change", () => {
     view.loc = sel.value;
     paint();
   });
+  layoutSel.addEventListener("change", () => {
+    view.layout = layoutSel.value;
+    store.set("concilium.boards-layout", view.layout);
+    paintLayoutIcon();
+    paint();
+  });
   document.getElementById("boards-list").addEventListener("click", (e) => {
+    const head = e.target.closest("[data-sort]");
+    if (head) {
+      const key = head.dataset.sort;
+      // nome e pasta começam em A–Z; "atualizado" começa no mais recente
+      view.sort = { key, dir: view.sort.key === key ? -view.sort.dir : key === "updated" ? -1 : 1 };
+      paint();
+      document.querySelector(`[data-sort="${key}"]`)?.focus();
+      return;
+    }
     const row = e.target.closest("[data-board]");
     if (row) openBoard(row.dataset.board);
   });
@@ -133,21 +148,58 @@ async function renderBoardList(main) {
   }
 }
 
-function boardRow(b) {
+const locLabel = (b) => escHtml(locOf(b).replaceAll("/", " › "));
+
+function boardStats(b) {
   const stat = (n, key, cls = "") => (n ? `<span class="kb-stat ${cls}">${n} ${t(`boards.stat.${key}`, { count: n })}</span>` : "");
-  return `
-    <button class="board-row" data-board="${b.id}">
-      <span class="board-row-icon">${icon("square-kanban", 16)}</span>
-      <span class="grow">
-        <span class="board-row-name">${escHtml(b.name)}</span>
-        ${b.description ? `<span class="board-row-desc">${escHtml(b.description)}</span>` : ""}
-      </span>
-      <span class="board-row-stats">
-        ${stat(b.open, "open")}${stat(b.doing, "doing", "doing")}${stat(b.review, "review")}${stat(b.blocked, "blocked", "danger")}${stat(b.overdue, "overdue", "danger")}
-        ${!b.open ? `<span class="kb-stat">${t("boards.stat.none")}</span>` : ""}
-      </span>
-      <span class="muted board-row-when">${fmtAgo(b.updated_at)}</span>
+  return `<span class="board-stats">
+    ${stat(b.open, "open")}${stat(b.doing, "doing", "doing")}${stat(b.review, "review")}${stat(b.blocked, "blocked", "danger")}${stat(b.overdue, "overdue", "danger")}
+    ${!b.open ? `<span class="kb-stat">${t("boards.stat.none")}</span>` : ""}
+  </span>`;
+}
+
+const SORTS = {
+  name: (a, b) => a.name.localeCompare(b.name),
+  folder: (a, b) => locOf(a).localeCompare(locOf(b)) || a.name.localeCompare(b.name),
+  updated: (a, b) => new Date(a.updated_at) - new Date(b.updated_at),
+};
+
+// modo lista: uma tabela só, com a pasta em coluna própria
+function boardTable(list) {
+  const { key, dir } = view.sort;
+  const head = (id, label) => `
+    <button type="button" class="boards-th ${id} ${key === id ? "active" : ""}" data-sort="${id}" aria-label="${t("boards.sortBy", { column: label })}" aria-pressed="${key === id}">
+      ${label}${key === id ? `<span class="boards-sort ${dir < 0 ? "desc" : ""}">${icon("chevron-up", 13)}</span>` : ""}</button>`;
+  const row = (b) => `
+    <button class="boards-tr" type="button" data-board="${b.id}">
+      <span class="boards-td name"><span class="board-row-icon">${icon("square-kanban", 16)}</span><span class="board-row-name" title="${escHtml(b.name)}">${escHtml(b.name)}</span></span>
+      <span class="boards-td folder" title="${locLabel(b)}">${locLabel(b)}</span>
+      <span class="boards-td cards">${boardStats(b)}</span>
+      <span class="boards-td desc" title="${escHtml(b.description || "")}">${escHtml(b.description || "—")}</span>
+      <span class="boards-td updated">${fmtAgo(b.updated_at)}</span>
     </button>`;
+  return `
+    <div class="boards-table">
+      <div class="boards-thead">
+        ${head("name", t("boards.board"))}${head("folder", t("boards.folder"))}
+        <span class="boards-th cards">${t("boards.cards")}</span><span class="boards-th desc">${t("boards.description")}</span>
+        ${head("updated", t("boards.updated"))}
+      </div>
+      ${[...list].sort((a, b) => dir * SORTS[key](a, b)).map(row).join("")}
+    </div>`;
+}
+
+// modo quadrados: um cartão por quadro
+function boardGrid(list) {
+  const tile = (b) => `
+    <button class="board-tile" type="button" data-board="${b.id}">
+      <span class="board-tile-top"><span class="board-row-icon">${icon("square-kanban", 16)}</span><span class="board-tile-when">${fmtAgo(b.updated_at)}</span></span>
+      <span class="board-row-name" title="${escHtml(b.name)}">${escHtml(b.name)}</span>
+      <span class="board-tile-folder" title="${locLabel(b)}">${icon("folder", 12)}<span>${locLabel(b)}</span></span>
+      <span class="board-tile-desc" title="${escHtml(b.description || "")}">${escHtml(b.description || "")}</span>
+      ${boardStats(b)}
+    </button>`;
+  return `<div class="boards-grid">${[...list].sort(SORTS.folder).map(tile).join("")}</div>`;
 }
 
 function openNewBoard(tree) {
