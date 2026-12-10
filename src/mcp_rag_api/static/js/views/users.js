@@ -2,7 +2,7 @@
 import { api } from "../api.js";
 import { t } from "../i18n.js";
 import { icon, loadIcons } from "../icons.js";
-import { escHtml, fmtDate, fmtAgo, modalShell, bindModal, uiConfirm, uiAlert, uiError } from "../ui.js";
+import { escHtml, fmtDate, fmtAgo, modalShell, bindModal, uiConfirm, uiAlert, uiError, showLoadError } from "../ui.js";
 import { state } from "../state.js";
 
 /* ---------------------------------------------------------------- tela: usuários */
@@ -92,7 +92,8 @@ async function renderUsersList() {
   try {
     users = await api.get("/users");
   } catch (err) {
-    body.innerHTML = `<div class="results-empty">${err.status === 403 ? t("users.onlyAdmins") : t("users.loadFailed")}</div>`;
+    if (err.status === 403) showLoadError(body, { title: t("users.onlyAdmins") });
+    else showLoadError(body, { title: t("users.loadFailed"), err, retry: renderUsersList });
     return;
   }
   const active = users.filter((u) => !u.disabled_at).length;

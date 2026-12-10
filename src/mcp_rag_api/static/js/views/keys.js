@@ -2,7 +2,7 @@
 import { api } from "../api.js";
 import { t } from "../i18n.js";
 import { icon, loadIcons } from "../icons.js";
-import { escHtml, fmtDate, fmtAgo, modalShell, bindModal, uiConfirm, uiAlert, uiError, disclosure, helpTip } from "../ui.js";
+import { escHtml, fmtDate, fmtAgo, modalShell, bindModal, uiConfirm, uiAlert, uiError, disclosure, helpTip, showLoadError } from "../ui.js";
 import { state } from "../state.js";
 import { accessChips, accessPresetsHtml, scopesBlockHtml, bindAccessPicker, readScopes } from "../access.js";
 
@@ -81,8 +81,8 @@ async function renderKeysList() {
   let keys, agents;
   try {
     [keys, agents] = await Promise.all([api.get("/keys"), api.get("/agents")]);
-  } catch {
-    body.innerHTML = `<div class="results-empty">${t("keys.loadFailed")}</div>`;
+  } catch (err) {
+    showLoadError(body, { title: t("keys.loadFailed"), err, retry: () => renderKeysList() });
     return;
   }
   const active = keys.filter((k) => !k.revoked_at);

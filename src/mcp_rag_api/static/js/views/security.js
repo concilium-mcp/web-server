@@ -3,7 +3,7 @@
 import { api } from "../api.js";
 import { t } from "../i18n.js";
 import { icon, loadIcons } from "../icons.js";
-import { escHtml, fmtDate, uiConfirm, uiError } from "../ui.js";
+import { escHtml, fmtDate, uiConfirm, uiError, showLoadError } from "../ui.js";
 
 const codeInput = (id) =>
   `<input class="input mfa-code" id="${id}" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="11" placeholder="123456" required />`;
@@ -13,8 +13,8 @@ async function renderSecurityPage() {
   let status;
   try {
     status = await api.get("/account/2fa");
-  } catch {
-    body.innerHTML = `<div class="results-empty">${t("mfa.loadFailed")}</div>`;
+  } catch (err) {
+    showLoadError(body, { title: t("mfa.loadFailed"), err, retry: () => renderSecurityPage() });
     return;
   }
   body.innerHTML = `

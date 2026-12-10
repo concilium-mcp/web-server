@@ -148,7 +148,35 @@ function uiDialog({ title, message = "", confirmLabel = t("common.ok"), cancelLa
 
 const uiConfirm = (opts) => uiDialog({ cancelLabel: t("common.cancel"), ...opts });
 const uiAlert = (title, message) => uiDialog({ title, message });
-const uiError = (title, err) => uiDialog({ title, message: err?.detail || err?.message || String(err), tone: "danger" });
+// texto do erro para a pessoa: a explicação do servidor, se houver; senão a mensagem já traduzida do api.js
+const errorText = (err) =>
+  (typeof err?.detail === "string" && err.detail) || err?.detail?.message || err?.message || String(err);
+const uiError = (title, err) => uiDialog({ title, message: errorText(err), tone: "danger" });
+
+// A tela não carregou: o aviso fica no lugar do conteúdo, com "Tentar de novo" (sem janela por cima).
+// retry refaz a carga da tela; sem retry (ex.: sem permissão) o botão não aparece.
+function showLoadError(box, { title, err, retry = null }) {
+  if (!box) return;
+  box.innerHTML = `
+    <div class="empty-hero load-error" role="alert">
+      <span class="empty-hero-icon">${icon("triangle-alert", 22)}</span>
+      <strong>${escHtml(title.replace(/\.$/, ""))}</strong>
+      ${err ? `<span class="muted">${escHtml(errorText(err))}</span>` : ""}
+      ${retry ? `<button class="btn" type="button" data-retry>${icon("refresh-cw", 14)}<span>${t("common.retry")}</span></button>` : ""}
+    </div>`;
+  loadIcons(box);
+  box.querySelector("[data-retry]")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.classList.add("spinning");
+    try {
+      await retry();
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove("spinning");
+    }
+  });
+}
 
 // personagem da marca em SVG inline: pinta com a cor de destaque do tema (.brand-logo { color: var(--accent) })
 const brandLogo = (size = 22) => brandSvg("currentColor", `class="brand-logo" width="${size}" height="${size}" aria-hidden="true" focusable="false"`);
@@ -218,4 +246,4 @@ function scrollArrows(strip) {
   update();
 }
 
-export { helpTip, escHtml, sanitizeNoteHtml, fmtDate, fmtAgo, debounce, modalShell, bindModal, uiDialog, uiConfirm, uiAlert, uiError, brandLogo, enhancePasswordFields, disclosure, scrollArrows };
+export { helpTip, escHtml, sanitizeNoteHtml, fmtDate, fmtAgo, debounce, modalShell, bindModal, uiDialog, uiConfirm, uiAlert, uiError, errorText, showLoadError, brandLogo, enhancePasswordFields, disclosure, scrollArrows };

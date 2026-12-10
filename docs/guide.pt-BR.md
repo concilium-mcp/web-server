@@ -447,6 +447,37 @@ Na dashboard, em **Integrações** (admin), escolha o destino, os eventos e, se 
 - **Repetição:** se o destino falhar, há até 6 tentativas com espera crescente. Um aviso pode chegar mais de uma vez: use o `id` para descartar repetidos.
 - **Rede interna:** endereços internos e `http` são recusados. Se o destino roda na sua rede (ex.: n8n no mesmo servidor), defina `OUTGOING_ALLOW_PRIVATE=true`.
 
+### Ligar os cartões ao GitHub e ao GitLab
+
+Em **Integrações** (admin), abra GitHub ou GitLab e clique em **Gerar endereço e segredo**. Cole os dois no webhook do repositório, do grupo ou da organização. O Concilium só recebe avisos: não pede token nem lê o código. É preciso ter `INTEGRATIONS_ENCRYPTION_KEY` no servidor e um endereço acessível pela internet.
+
+| | GitHub | GitLab |
+|---|---|---|
+| Eventos | Pushes, Pull requests, Workflow runs | Push, Merge request, Pipeline |
+| Endereço | `/integrations/github/webhook` | `/integrations/gitlab/webhook` |
+| Segredo | campo Secret | campo Secret token |
+
+- **Como o cartão é achado:** pelo link da MR, pela branch (com o repositório do cartão igual, ou vazio se só um cartão usa a branch) ou pelo id escrito na MR ou no commit: `cartão 8e4d156b` (8 primeiros caracteres) ou o id inteiro.
+- **O que muda:** commits e MRs entram na atividade; branch, repositório e MR vazios são preenchidos; o CI fica `rodando`, `verde`, `vermelho` ou `cancelado`. Com vários workflows no GitHub, basta um falhar para ficar vermelho.
+- **Mover o cartão é opcional:** para revisão quando a MR abre (rascunho não conta), para feito quando ela é mergeada.
+- **Ignorados:** MRs de forks, tags e a branch padrão (nela, só commits que citam o id).
+
+### Importar páginas do Notion e do Confluence
+
+Em **Integrações** (admin), abra Notion ou Confluence, cole o token e escolha a pasta principal de destino. No Confluence, escolha também os espaços. É preciso ter `INTEGRATIONS_ENCRYPTION_KEY` no servidor.
+
+| | Notion | Confluence (só Cloud) |
+|---|---|---|
+| Token | conexão interna ou token pessoal | API token da Atlassian, com o e-mail da conta |
+| O que vem | as páginas liberadas na conexão | as páginas dos espaços escolhidos |
+| Pasta | `Notion/<página mãe>/…` | `<espaço>/<página mãe>/…` |
+
+- **Importar de novo:** atualiza o que mudou lá, sem duplicar. A nota fica na pasta onde estiver. A nota editada aqui não é sobrescrita: ela aparece na lista de erros. A nota arquivada aqui continua arquivada.
+- **Só leitura:** nada é alterado no Notion ou no Confluence. Página apagada lá continua como nota aqui.
+- **Links:** link entre páginas importadas vira `[[Título]]`. Com título repetido, fica o link para o original.
+- **Não vêm:** imagens e anexos (fica o nome do arquivo), comentários e páginas sem texto. No Notion, as propriedades dos itens de uma base entram no começo da nota.
+- **Limite:** 5.000 páginas por importação.
+
 ## 11. Referência
 
 ### Escopos

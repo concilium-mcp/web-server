@@ -486,6 +486,7 @@ class ImportJob:
         self.current_file: str | None = None
         self.collections: set[str] = set()
         self.notes = 0
+        self.skipped = 0  # sem mudança desde a última importação, ou vazia
         self.errors: list[dict] = []
         self.cancel_requested = False
         self.finished_at: datetime | None = None
@@ -499,6 +500,7 @@ class ImportJob:
             "current_file": self.current_file,
             "collections": len(self.collections),
             "notes": self.notes,
+            "skipped": self.skipped,
             "errors": self.errors,
         }
 
@@ -538,12 +540,12 @@ async def _run_import[T](
     job: ImportJob,
     items: list[T],
     name_of: Callable[[T], str],
-    handle: Callable[[T], Awaitable[str]],
+    handle: Callable[[T], Awaitable[str | None]],
 ) -> None:
     """Vetorização sequencial (providers de embeddings dão 429 com concorrência).
 
     `handle` grava um item (chunk + embed + dedupe + sync de wikilinks pelo core) e devolve a
-    coleção de destino; o cancelamento é cooperativo, observado entre um item e outro.
+    coleção de destino (None: nada a gravar); o cancelamento é cooperativo, observado entre um item e outro.
     """
     try:
         for item in items:
@@ -556,8 +558,11 @@ async def _run_import[T](
             except Exception as exc:  # um arquivo ruim não derruba o import inteiro
                 job.errors.append({"file": job.current_file, "error": str(exc)})
             else:
-                job.collections.add(collection)
-                job.notes += 1
+                if collection is None:
+                    job.skipped += 1
+                else:
+                    job.collections.add(collection)
+                    job.notes += 1
             job.done += 1
         else:
             job.status = "done"
@@ -598,7 +603,7 @@ def _ensure_no_active_import(user: DashUser) -> None:
 
 
 def _start_import[T](
-    user: DashUser, items: list[T], name_of: Callable[[T], str], handle: Callable[[T], Awaitable[str]]
+    user: DashUser, items: list[T], name_of: Callable[[T], str], handle: Callable[[T], Awaitable[str | None]]
 ) -> dict:
     job = ImportJob(secrets.token_urlsafe(12), user.username, len(items))
     _import_jobs[job.id] = job

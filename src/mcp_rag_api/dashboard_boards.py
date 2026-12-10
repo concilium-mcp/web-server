@@ -14,9 +14,16 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from .config import get_settings
-from .core import boards, integrations, outgoing, trello, usage
+from .core import boards, git_events, integrations, outgoing, page_import, trello, usage
 from .core.dash_auth import DashUser
-from .dashboard_api import current_user, require_admin, require_csrf_header, require_editor
+from .dashboard_api import (
+    _ensure_no_active_import,
+    _start_import,
+    current_user,
+    require_admin,
+    require_csrf_header,
+    require_editor,
+)
 from .db import pool
 from .security import Principal
 
@@ -163,6 +170,56 @@ async def connect_outgoing(provider: str, body: OutgoingConnectIn, user: DashUse
 @router.put("/integrations/{integration_id}/notices")
 async def update_notices(integration_id: str, body: NoticesIn, user: DashUser = Depends(require_admin)) -> dict:
     return await outgoing.update_settings(_admin(user), integration_id, body.events, body.collection_id)
+
+
+class GitIn(BaseModel):
+    review: bool = False  # MR aberta: move para a coluna de revisão
+    done: bool = False  # MR mergeada: conclui o cartão
+
+
+@router.post("/integrations/git/{provider}")
+async def connect_git(provider: str, body: GitIn, user: DashUser = Depends(require_admin)) -> dict:
+    return await git_events.connect(_admin(user), provider, body.review, body.done)
+
+
+@router.put("/integrations/{integration_id}/git")
+async def update_git(integration_id: str, body: GitIn, user: DashUser = Depends(require_admin)) -> dict:
+    return await git_events.update_settings(_admin(user), integration_id, body.review, body.done)
+
+
+class PagesConnectIn(BaseModel):
+    token: str = Field(max_length=1000)
+    site: str = Field(default="", max_length=300)
+    email: str = Field(default="", max_length=200)
+
+
+class PagesImportIn(BaseModel):
+    collection: str
+    spaces: list[str] = Field(default=[], max_length=500)
+
+
+@router.post("/integrations/pages/{provider}")
+async def connect_pages(provider: str, body: PagesConnectIn, user: DashUser = Depends(require_admin)) -> dict:
+    return await page_import.connect(_admin(user), provider, **body.model_dump())
+
+
+@router.get("/integrations/{integration_id}/spaces")
+async def list_spaces(integration_id: str, user: DashUser = Depends(require_admin)) -> list[dict]:
+    return await page_import.spaces(_p(user), integration_id)
+
+
+@router.post("/integrations/{integration_id}/import")
+async def import_pages(integration_id: str, body: PagesImportIn, user: DashUser = Depends(require_admin)) -> dict:
+    """Lista as páginas e começa a importação em segundo plano (mesmo progresso da importação de arquivos)."""
+    _ensure_no_active_import(user)
+    writer = _p(user)
+    plan = await page_import.plan_import(writer, integration_id, body.collection, body.spaces)
+    _ensure_no_active_import(user)  # a listagem demora: outra importação pode ter começado
+
+    async def handle(page: page_import.Page) -> str | None:
+        return plan.collection if await page_import.import_page(writer, plan, page) else None
+
+    return _start_import(user, plan.pages, lambda page: page.title, handle)
 
 
 @router.post("/integrations/{integration_id}/test")

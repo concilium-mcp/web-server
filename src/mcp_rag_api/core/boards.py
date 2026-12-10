@@ -212,7 +212,7 @@ async def _event(
         {k: [_jsonable(a), _jsonable(b)] for k, (a, b) in changes.items()} if changes else None,
         note,
     )
-    if not actor.startswith("integration:"):
+    if actor != "integration:trello":  # eco: o que veio do Trello não volta para ele
         await enqueue_mirror(conn, board_id, card_id, kind, note)
     await outgoing.enqueue_card(conn, card_id, actor, kind, changes)
 
@@ -1460,8 +1460,8 @@ async def _close(
         if col is None:
             raise KBError(f"Este quadro não tem coluna com o papel '{role}' (update_column define o papel).")
         extra: dict[str, Any] = {"lease_until": None, "stale_logged_at": None, "updated_by": p.actor}
-        if card["claimed_by"] is None:
-            extra["claimed_by"] = p.actor  # quem fez fica registrado mesmo sem ter pegado
+        if card["claimed_by"] is None and actor_kind(p.actor) != "integration":
+            extra["claimed_by"] = p.actor  # quem fez fica registrado mesmo sem ter pegado (integração só avisa)
         if role == "done":
             extra["blocked_reason"] = None
         if mr_url and mr_url.strip():

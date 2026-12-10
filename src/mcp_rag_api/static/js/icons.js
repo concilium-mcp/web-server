@@ -11,17 +11,23 @@ const iconElements = (root) =>
     (el) => ICON_NAME_RE.test(el.dataset.icon) && !el.closest(".toastui-editor-contents"),
   );
 
+async function fetchIcon(name) {
+  if (iconCache.has(name)) return;
+  try {
+    const r = await fetch(`static/icons/${name}.svg`);
+    if (r.ok) iconCache.set(name, await r.text());
+  } catch {
+    // sem servidor: fica sem o ícone agora e tenta de novo na próxima vez (a tela não pode parar aqui)
+  }
+}
+
+// os ícones do aviso de erro precisam já estar aqui quando o servidor some
+const preloadErrorIcons = () => Promise.all(["triangle-alert", "refresh-cw", "x"].map(fetchIcon));
+
 async function loadIcons(root = document) {
   const els = iconElements(root);
   const names = [...new Set(els.map((el) => el.dataset.icon))];
-  await Promise.all(
-    names.map(async (name) => {
-      if (!iconCache.has(name)) {
-        const r = await fetch(`static/icons/${name}.svg`);
-        iconCache.set(name, r.ok ? await r.text() : "");
-      }
-    }),
-  );
+  await Promise.all(names.map(fetchIcon));
   for (const el of els) {
     el.innerHTML = iconCache.get(el.dataset.icon) || "";
     const svg = el.querySelector("svg");
@@ -35,4 +41,4 @@ async function loadIcons(root = document) {
 
 const icon = (name, size = 16) => `<span data-icon="${name}" data-size="${size}"></span>`;
 
-export { loadIcons, icon };
+export { loadIcons, icon, preloadErrorIcons };

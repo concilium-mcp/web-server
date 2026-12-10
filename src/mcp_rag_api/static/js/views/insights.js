@@ -2,7 +2,7 @@
 import { api } from "../api.js";
 import { t, locale } from "../i18n.js";
 import { icon, loadIcons } from "../icons.js";
-import { escHtml, fmtAgo, debounce, uiError, helpTip } from "../ui.js";
+import { escHtml, fmtAgo, debounce, helpTip, showLoadError } from "../ui.js";
 import { state, colorFor } from "../state.js";
 import { emit } from "../events.js";
 import { openRangePicker, closeRangePicker } from "../range-picker.js";
@@ -342,10 +342,9 @@ async function loadInsights() {
     data = await api.get("/insights", state.insightsRange ? { ...state.insightsRange } : { days: state.insightsDays });
   } catch (err) {
     done();
-    // sem dados para mostrar: o lugar do loader vira o aviso (o botão Atualizar tenta de novo)
-    if (first) document.getElementById("overview-loading").innerHTML = `<div class="viz-empty">${escHtml(t("overview.loadFailed"))}</div>`;
-    else updated.textContent = "";
-    await uiError(t("overview.loadFailed"), err);
+    // sem dados para mostrar: o lugar do loader vira o aviso; com dados na tela, eles ficam
+    if (first) showLoadError(document.getElementById("overview-loading"), { title: t("overview.loadFailed"), err, retry: loadInsights });
+    else updated.textContent = t("overview.refreshFailed");
     return;
   }
   if (!document.getElementById("overview")) return;

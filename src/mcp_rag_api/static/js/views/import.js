@@ -6,6 +6,7 @@
 O upload inicia um job no servidor; o poll de 1 s alimenta a barra de progresso.
 Fechar o modal durante o import pergunta: continua em segundo plano (o poll segue
 silencioso e a árvore de notas é atualizada ao final) ou cancela o job.
+A tela Integrações (Notion, Confluence) abre o modal já no progresso: openImportProgress.
 Nomes de arquivo são dados não confiáveis: só saem com escHtml/textContent. */
 import { api } from "../api.js";
 import { t } from "../i18n.js";
@@ -68,6 +69,38 @@ async function openImportModal(opts = {}) {
       modal.querySelectorAll("[data-import-mode]").forEach((el) => el.classList.toggle("hidden", el.dataset.importMode !== current));
     }),
   );
+  bindClose(modal);
+  modal.classList.remove("hidden");
+}
+
+// importação já iniciada por outra tela: só o progresso
+async function openImportProgress(jobId) {
+  document.getElementById("obsidian-import-modal")?.remove();
+  const holder = document.createElement("div");
+  holder.innerHTML = modalShell({
+    id: "obsidian-import",
+    iconName: "folder-input",
+    title: t("import.title"),
+    submitLabel: t("import.start"),
+    submitIcon: "folder-input",
+    width: 640,
+    body: "",
+  });
+  document.body.appendChild(holder.firstElementChild);
+  const modal = document.getElementById("obsidian-import-modal");
+  bindClose(modal);
+  track(modal, jobId);
+  await loadIcons(modal);
+  modal.classList.remove("hidden");
+}
+
+function track(modal, jobId) {
+  active = { jobId, phase: "running", timer: null, fails: 0, doneEmitted: false };
+  renderProgressShell(modal);
+  schedulePoll(150); // primeiro poll quase imediato (o job já existe no servidor)
+}
+
+function bindClose(modal) {
   // fechamento manual (bindModal não tem gancho de "antes de fechar"): durante o import
   // o ×/Esc/clique fora pergunta se continua em segundo plano ou cancela
   modal.querySelectorAll("[data-close-modal]").forEach((b) => b.addEventListener("click", () => void closeRequested()));
@@ -75,7 +108,6 @@ async function openImportModal(opts = {}) {
     if (e.target === modal) void closeRequested();
   });
   document.addEventListener("keydown", onEsc);
-  modal.classList.remove("hidden");
 }
 
 /* ---------------------------------------------------------------- área de soltar (plan-web-36) */
@@ -265,9 +297,7 @@ async function onStart(e) {
   submit.disabled = true;
   try {
     const started = await api.upload(upload.path, upload.form);
-    active = { jobId: started.job_id, phase: "running", timer: null, fails: 0, doneEmitted: false };
-    renderProgressShell(modal);
-    schedulePoll(150); // primeiro poll quase imediato (o job já existe no servidor)
+    track(modal, started.job_id);
   } catch (err) {
     if (err.status === 409) await uiAlert(t("import.alreadyRunningTitle"), err.detail || t("import.alreadyRunningMsg"));
     else await uiError(t("import.startFailed"), err);
@@ -378,6 +408,7 @@ function renderFinished(snap, pollError = null) {
         errors: snap.errors.length,
       })}</p>`,
     );
+    if (snap.skipped) body.push(`<p class="muted">${t("import.skipped", { count: snap.skipped })}</p>`);
   } else {
     body.push(`<p class="muted">${pollError ? t("import.progressLostMsg") : t("import.goneMsg")}</p>`);
   }
@@ -421,4 +452,4 @@ async function cancelJob() {
   }
 }
 
-export { setDropImport, openImportModal };
+export { setDropImport, openImportModal, openImportProgress };

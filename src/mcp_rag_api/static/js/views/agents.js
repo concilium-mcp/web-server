@@ -2,7 +2,7 @@
 import { api } from "../api.js";
 import { t } from "../i18n.js";
 import { icon, loadIcons } from "../icons.js";
-import { escHtml, fmtDate, fmtAgo, modalShell, bindModal, uiConfirm, uiAlert, uiError, disclosure, helpTip } from "../ui.js";
+import { escHtml, fmtDate, fmtAgo, modalShell, bindModal, uiConfirm, uiAlert, uiError, disclosure, helpTip, showLoadError } from "../ui.js";
 import { state, colorFor } from "../state.js";
 import { agentAvatar } from "../agent-avatar.js";
 import { folderPickerHtml } from "../folder-picker.js";
@@ -164,8 +164,8 @@ async function renderAgentsList(created) {
   let list, collections;
   try {
     [list, collections] = await Promise.all([api.get("/agents"), isAdmin ? api.get("/collections") : []]);
-  } catch {
-    body.innerHTML = `<div class="results-empty">${t("agents.loadFailed")}</div>`;
+  } catch (err) {
+    showLoadError(body, { title: t("agents.loadFailed"), err, retry: () => renderAgentsList() });
     return;
   }
   agentsState.collections = collections;

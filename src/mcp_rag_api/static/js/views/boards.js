@@ -5,7 +5,7 @@
 import { api } from "../api.js";
 import { t } from "../i18n.js";
 import { icon, loadIcons } from "../icons.js";
-import { escHtml, fmtDate, fmtAgo, modalShell, bindModal, uiConfirm, uiError, helpTip } from "../ui.js";
+import { escHtml, fmtDate, fmtAgo, modalShell, bindModal, uiConfirm, uiError, helpTip, showLoadError } from "../ui.js";
 import { state, store } from "../state.js";
 import { emit } from "../events.js";
 import { agentAvatar } from "../agent-avatar.js";
@@ -80,7 +80,8 @@ async function renderBoardList(main) {
   try {
     all = await api.get("/boards");
   } catch (err) {
-    document.getElementById("boards-list").innerHTML = `<div class="form-error">${escHtml(err.detail || err.message)}</div>`;
+    main.querySelector(".boards-toolbar").classList.add("hidden"); // sem quadros, filtro e "Novo quadro" não servem
+    showLoadError(document.getElementById("boards-list"), { title: t("boards.loadFailed"), err, retry: () => renderBoardList(main) });
     return;
   }
   const tree = await api.get("/folders").catch(() => ({ collections: [], folders: [] }));
@@ -370,6 +371,19 @@ function claimInfo(c) {
   return `<span class="kb-claim ${c.claim || "done"}" title="${escHtml(raw)}">${who.ava}<span>${escHtml(who.name)}</span><span class="muted">· ${label}</span></span>`;
 }
 
+// CI do cartão é texto livre (GitHub/GitLab, agente ou pessoa): cor só para o que dá para reconhecer
+function ciBadge(ci) {
+  if (!ci) return "";
+  const [name, tone] = /^(verde|success|passed|green|ok)\b/i.test(ci)
+    ? ["check", "ok"]
+    : /^(vermelho|fail|red|falh|rojo)/i.test(ci)
+      ? ["x", "danger"]
+      : /^(rodando|running|pending)/i.test(ci)
+        ? ["refresh-cw", ""]
+        : ["activity", ""];
+  return `<span class="kb-meta ${tone}" title="CI: ${escHtml(ci)}" aria-label="CI: ${escHtml(ci)}">${icon(name, 12)}</span>`;
+}
+
 function cardHtml(c) {
   const [done, total] = (c.progress || "0/0").split("/").map(Number);
   const overdue = c.due && c.role !== "done" && c.due < new Date().toISOString().slice(0, 10);
@@ -382,11 +396,12 @@ function cardHtml(c) {
       ${total ? `<div class="kb-progress"><i style="width:${(done / total) * 100}%"></i></div>` : ""}
       ${c.branch || c.worktree ? `<div class="kb-work">${icon("git-branch", 12)}<span>${escHtml(c.branch || c.worktree)}</span></div>` : ""}
       ${
-        c.claim || c.worked_by || c.mr_url || c.due || total
+        c.claim || c.worked_by || c.mr_url || c.ci || c.due || total
           ? `<div class="kb-card-foot">
         ${claimInfo(c)}
         <span class="grow"></span>
         ${c.mr_url ? `<span class="kb-meta" title="MR">${icon("git-pull-request-arrow", 12)}</span>` : ""}
+        ${ciBadge(c.ci)}
         ${c.due ? `<span class="kb-meta ${overdue ? "danger" : ""}">${icon("calendar", 12)}${escHtml(new Date(c.due + "T12:00").toLocaleDateString(undefined, { day: "2-digit", month: "short" }))}</span>` : ""}
         ${total ? `<span class="kb-meta">${icon("list-checks", 12)}${done}/${total}</span>` : ""}
       </div>`
@@ -660,7 +675,7 @@ function actorView(actor) {
   }
   if (actor.startsWith("integration:")) {
     const prov = actor.slice(12);
-    const name = prov.charAt(0).toUpperCase() + prov.slice(1);
+    const name = { github: "GitHub", gitlab: "GitLab" }[prov] || prov.charAt(0).toUpperCase() + prov.slice(1);
     return { name, ava: prov === "trello" ? `<span class="int-logo trello sm" aria-hidden="true"><span></span><span></span></span>` : `<span class="avatar xs">${escHtml(name[0])}</span>` };
   }
   const name = actor.replace(/^(dash|key):/, "");

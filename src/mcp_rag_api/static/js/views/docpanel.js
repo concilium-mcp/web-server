@@ -2,7 +2,7 @@
 import { api } from "../api.js";
 import { t } from "../i18n.js";
 import { icon, loadIcons } from "../icons.js";
-import { escHtml, fmtDate, debounce, modalShell, bindModal, uiConfirm, uiAlert, uiError } from "../ui.js";
+import { escHtml, fmtDate, debounce, modalShell, bindModal, uiConfirm, uiAlert, uiError, showLoadError } from "../ui.js";
 import { state, colorFor, store } from "../state.js";
 import { emit } from "../events.js";
 import { loaderHtml } from "../loader.js";
@@ -30,8 +30,8 @@ async function openDocumentPanel(docId) {
       api.get(`/documents/${docId}`),
       api.get(`/documents/${docId}/links`).catch(() => ({ links: [], backlinks: [] })),
     ]);
-  } catch {
-    panel.innerHTML = `<div class="muted">${t("doc.loadFailed")}</div>`;
+  } catch (err) {
+    showLoadError(panel, { title: t("doc.loadFailed"), err, retry: () => openDocumentPanel(docId) });
     return;
   }
   state.docPanelId = docId;

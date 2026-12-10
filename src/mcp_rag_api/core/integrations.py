@@ -21,8 +21,23 @@ from ..security import KBError, NotFound, Principal
 from .documents import parse_uuid
 
 ENC_PREFIX = "enc:v1:"
-# os que enviam avisos (core/outgoing.py) entram pelo mesmo cadastro; a lista é a do CHECK da migração 015
-PROVIDERS = ("trello", "notion", "webhook", "n8n", "make", "zapier", "slack", "discord", "teams", "telegram")
+# os que enviam avisos (core/outgoing.py) e os que recebem eventos de código (core/git_events.py) entram pelo
+# mesmo cadastro; a lista é a do CHECK da migração 017
+PROVIDERS = (
+    "trello",
+    "notion",
+    "webhook",
+    "n8n",
+    "make",
+    "zapier",
+    "slack",
+    "discord",
+    "teams",
+    "telegram",
+    "github",
+    "gitlab",
+    "confluence",
+)
 
 
 def _cipher() -> AESGCM:

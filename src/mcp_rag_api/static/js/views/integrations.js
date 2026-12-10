@@ -4,8 +4,8 @@ import { api } from "../api.js";
 import { t } from "../i18n.js";
 import { icon, loadIcons } from "../icons.js";
 import { emit } from "../events.js";
-import { openImportModal } from "./import.js";
-import { escHtml, fmtAgo, uiConfirm, uiError, helpTip } from "../ui.js";
+import { openImportModal, openImportProgress } from "./import.js";
+import { escHtml, fmtAgo, uiConfirm, uiError, helpTip, errorText, showLoadError } from "../ui.js";
 
 const TRELLO_ADMIN_URL = "https://trello.com/power-ups/admin";
 
@@ -22,6 +22,10 @@ const CATALOG = [
   { id: "claude-code", name: () => "Claude Code", logo: brand("claude-code"), action: "configure" },
   { id: "obsidian", name: () => "Obsidian", logo: brand("obsidian"), action: "import" },
   { id: "trello", name: () => "Trello", logo: '<span class="int-logo trello" aria-hidden="true"><span></span><span></span></span>', action: "connect" },
+  { id: "notion", name: () => "Notion", logo: `<span class="int-logo notion" aria-hidden="true">${NOTION_MARK}</span>`, action: "connect" },
+  { id: "confluence", name: () => "Confluence", logo: brand("confluence"), action: "connect" },
+  { id: "github", name: () => "GitHub", logo: brand("github"), action: "connect" },
+  { id: "gitlab", name: () => "GitLab", logo: brand("gitlab"), action: "connect" },
   { id: "slack", name: () => "Slack", logo: brand("slack"), action: "connect" },
   { id: "discord", name: () => "Discord", logo: brand("discord"), action: "connect" },
   { id: "teams", name: () => "Microsoft Teams", logo: brand("teams"), action: "connect" },
@@ -30,13 +34,9 @@ const CATALOG = [
   { id: "n8n", name: () => "n8n", logo: brand("n8n"), action: "connect" },
   { id: "make", name: () => "Make", logo: brand("make"), action: "connect" },
   { id: "zapier", name: () => "Zapier", logo: brand("zapier"), action: "connect" },
-  { id: "github", name: () => "GitHub", logo: brand("github"), soon: true },
-  { id: "gitlab", name: () => "GitLab", logo: brand("gitlab"), soon: true },
-  { id: "notion", name: () => "Notion", logo: `<span class="int-logo notion" aria-hidden="true">${NOTION_MARK}</span>`, soon: true },
   { id: "google-drive", name: () => "Google Drive", logo: brand("google-drive"), soon: true },
   { id: "onedrive", name: () => "OneDrive / SharePoint", logo: brand("onedrive"), soon: true },
   { id: "dropbox", name: () => "Dropbox", logo: brand("dropbox"), soon: true },
-  { id: "confluence", name: () => "Confluence", logo: brand("confluence"), soon: true },
   { id: "email", name: () => t("integrations.email.name"), logo: glyph("mail"), soon: true },
   { id: "jira", name: () => "Jira", logo: brand("jira"), soon: true },
   { id: "linear", name: () => "Linear", logo: brand("linear"), soon: true },
@@ -63,11 +63,24 @@ const EVENTS = ["card.created", "card.moved", "card.review", "card.done", "card.
 // canal de conversa começa só com o que pede atenção; webhook começa com tudo
 const CHAT_DEFAULT = ["card.review", "card.done", "card.blocked"];
 
+// recebem commits, MR/PR e CI por webhook: só o segredo gerado aqui, nenhum token deles
+const GIT = ["github", "gitlab"];
+// conectado, mas o repositório ainda não mandou nada (webhook por criar ou segredo errado)
+const gitWaiting = (acc) => GIT.includes(acc?.provider) && !Object.keys(acc.account?.repos || {}).length;
+
+// páginas viram notas: um token, um destino e a importação (que também atualiza)
+const PAGES = {
+  notion: { url: "https://app.notion.com/developers/connections", fields: ["token"] },
+  confluence: { url: "https://id.atlassian.com/manage/api-tokens", fields: ["site", "email", "token"] },
+};
+
 const DRAWERS = {
   mcp: { html: mcpDrawer, bind: bindMcp },
   "claude-code": { html: claudeCodeDrawer, bind: bindClaudeCode },
   obsidian: { html: obsidianDrawer, bind: bindObsidian },
   trello: { html: trelloDrawer, bind: bindTrello },
+  ...Object.fromEntries(Object.keys(PAGES).map((id) => [id, { html: (opts) => pagesDrawer(id, opts), bind: (root) => bindPages(id, root) }])),
+  ...Object.fromEntries(GIT.map((id) => [id, { html: (opts) => gitDrawer(id, opts), bind: (root) => bindGit(id, root) }])),
   ...Object.fromEntries(Object.keys(OUTGOING).map((id) => [id, { html: (opts) => outgoingDrawer(id, opts), bind: (root) => bindOutgoing(id, root) }])),
 };
 
@@ -90,7 +103,7 @@ async function renderIntegrations(main) {
     view.data = data;
     view.folders = tree.collections || [];
   } catch (err) {
-    body.innerHTML = `<div class="form-error">${escHtml(err.detail || err.message)}</div>`;
+    showLoadError(body, { title: t("integrations.loadFailed"), err, retry: () => renderIntegrations(main) });
     return;
   }
   body.innerHTML = `
@@ -124,7 +137,7 @@ function cardHtml(item) {
   const badge = item.soon
     ? `<span class="int-cta soon">${t("integrations.soon")}</span>`
     : acc
-      ? `<span class="int-cta ${acc.last_error ? "error" : "ok"}"><span class="status-dot"></span>${t(acc.last_error ? "integrations.attention" : "integrations.connected")}</span>`
+      ? `<span class="int-cta ${acc.last_error ? "error" : gitWaiting(acc) ? "wait" : "ok"}"><span class="status-dot"></span>${t(acc.last_error ? "integrations.attention" : gitWaiting(acc) ? "integrations.waiting" : "integrations.connected")}</span>`
       : `<span class="int-cta go">${icon("plug", 14)}${t(`integrations.${item.action}`)}</span>`;
   const inner = `
     <span class="int-card-top">${item.logo}${badge}</span>
@@ -287,6 +300,230 @@ function bindObsidian(root) {
   });
 }
 
+// roda a ação com o botão travado; o erro aparece no próprio painel
+const runner = (root) => async (btn, fn) => {
+  const box = root.querySelector("#out-error");
+  box.classList.add("hidden");
+  btn.disabled = true;
+  try {
+    await fn();
+  } catch (ex) {
+    box.textContent = errorText(ex);
+    box.classList.remove("hidden");
+    box.scrollIntoView({ block: "nearest" });
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+const secretBox = (title, help, secret) => `<div class="int-secret"><strong>${title}</strong><p>${help}</p>${copyBox(secret)}</div>`;
+
+/* ---------------------------------------------------------------- GitHub e GitLab */
+
+const gitOptions = (settings) =>
+  ["review", "done"].map((k) => `<label class="check-row"><input type="checkbox" name="${k}" ${settings?.[k] ? "checked" : ""} /><span>${t(`integrations.git.${k}`)}</span></label>`).join("");
+
+const readGit = (root) => Object.fromEntries(["review", "done"].map((k) => [k, root.querySelector(`[name="${k}"]`).checked]));
+
+function gitDrawer(id, { secret = "" } = {}) {
+  const acc = accountOf(id);
+  const warnings = `${view.data.encryption ? "" : warn(t("integrations.noKey"))}${view.data.webhooks ? "" : warn(t("integrations.git.noHttps"), "soft")}`;
+  const error = `<div class="form-error hidden" id="out-error" role="alert"></div>`;
+  const options = `<fieldset class="int-events"><legend class="form-label">${t("integrations.git.move")}</legend>${gitOptions(acc?.settings)}</fieldset>`;
+  if (!acc) {
+    return `
+      <form class="int-drawer-form" data-mode="connect">
+        <div class="int-drawer-body">
+          ${warnings}
+          <p class="int-lead">${t("integrations.git.lead")}</p>
+          <ul class="int-points">${["commits", "mr", "ci"].map((k) => `<li>${t(`integrations.git.point.${k}`)}</li>`).join("")}</ul>
+          <div class="int-notices">${options}</div>
+          <p class="int-note">${t("integrations.git.privacy")}</p>
+          ${error}
+        </div>
+        <footer class="int-drawer-foot"><button class="btn primary" type="submit" ${view.data.encryption ? "" : "disabled"}>${icon("plug", 14)}<span>${t("integrations.git.generate")}</span></button></footer>
+      </form>`;
+  }
+  const repos = Object.entries(acc.account?.repos || {}).sort((a, b) => b[1].localeCompare(a[1]));
+  const url = `${location.origin}/integrations/${id}/webhook`;
+  const steps = `
+    <ol class="int-steps">
+      ${step(t(`integrations.${id}.step1`), `<p>${t(`integrations.${id}.step1Help`)}</p>`)}
+      ${step(t("integrations.git.url"), copyBox(url))}
+      ${step(t("integrations.git.secret"), secret ? `<p>${t("integrations.git.secretOnce")}</p>${copyBox(secret)}` : `<p>${t("integrations.git.secretGone")}</p>`)}
+      ${step(t("integrations.git.pick"), `<p>${t(`integrations.${id}.events`)}</p>`)}
+    </ol>`;
+  return `
+    <form class="int-drawer-form" data-mode="settings">
+      <div class="int-drawer-body">
+        ${warnings}
+        ${acc.last_error ? `<div class="form-error">${escHtml(acc.last_error)}</div>` : ""}
+        ${
+          repos.length
+            ? `<dl class="int-facts">${repos.map(([name, at]) => `<div><dt>${escHtml(name)}</dt><dd>${fmtAgo(at)}</dd></div>`).join("")}</dl>`
+            : `<p class="int-lead">${t("integrations.git.waitingHelp")}</p>`
+        }
+        ${secret || !repos.length ? steps : `<details class="advanced"><summary>${icon("chevron-right", 14)}<span>${t("integrations.git.addRepo")}</span></summary><div class="advanced-body">${steps}</div></details>`}
+        <div class="int-notices">${options}</div>
+        <p class="int-note">${t("integrations.git.match")}</p>
+        <div class="int-links">
+          <button class="btn sm" type="button" data-rotate>${t("integrations.git.rotate")}</button>
+          <button class="btn sm ghost danger-text" type="button" data-disconnect>${t("integrations.disconnect")}</button>
+        </div>
+        ${error}
+      </div>
+      <footer class="int-drawer-foot"><button class="btn primary" type="submit">${t("common.save")}</button></footer>
+    </form>`;
+}
+
+function bindGit(id, root) {
+  bindCopy(root);
+  const form = root.querySelector("form");
+  const run = runner(root);
+  const submit = form.querySelector('button[type="submit"]');
+  const connect = async () => {
+    const out = await api.post(`/integrations/git/${id}`, readGit(root));
+    await refresh();
+    paintDrawer(id, { secret: out.secret });
+  };
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    void run(submit, async () => {
+      if (form.dataset.mode === "connect") return connect();
+      await api.put(`/integrations/${accountOf(id).id}/git`, readGit(root));
+      await refresh();
+      submit.textContent = t("integrations.out.saved");
+    });
+  });
+  form.addEventListener("change", () => {
+    if (form.dataset.mode === "settings") submit.textContent = t("common.save");
+  });
+  root.querySelector("[data-rotate]")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const ok = await uiConfirm({ title: t("integrations.git.rotateQ"), message: t("integrations.git.rotateHelp"), confirmLabel: t("integrations.git.rotate"), tone: "danger" });
+    if (ok) void run(btn, connect);
+  });
+  root.querySelector("[data-disconnect]")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const ok = await uiConfirm({ title: t("integrations.git.disconnectQ"), message: t("integrations.git.disconnectHelp"), confirmLabel: t("integrations.disconnect"), tone: "danger" });
+    if (!ok) return;
+    void run(btn, async () => {
+      await api.del(`/integrations/${accountOf(id).id}`);
+      await refresh();
+      paintDrawer(id);
+    });
+  });
+}
+
+/* ---------------------------------------------------------------- Notion e Confluence */
+
+function pagesDrawer(id, { editing = false } = {}) {
+  const acc = accountOf(id);
+  const keyWarning = view.data.encryption ? "" : warn(t("integrations.noKey"));
+  const error = `<div class="form-error hidden" id="out-error" role="alert"></div>`;
+  if (acc && !editing) {
+    const chosen = acc.settings?.collection;
+    return `
+      <form class="int-drawer-form" data-mode="import">
+        <div class="int-drawer-body">
+          ${keyWarning}
+          ${acc.last_error ? `<div class="form-error">${escHtml(acc.last_error)}</div>` : ""}
+          <dl class="int-facts"><div><dt>${t("integrations.account")}</dt><dd>${escHtml(acc.account?.name || acc.label)}</dd></div></dl>
+          <div class="int-notices">
+            ${id === "confluence" ? `<fieldset class="int-events"><legend class="form-label">${t("integrations.pages.spaces")}</legend><div id="pg-spaces" class="int-spaces"><span class="muted">${t("common.loading")}</span></div></fieldset>` : ""}
+            <label class="form-label" for="pg-dest">${t("integrations.pages.dest")}</label>
+            <select class="input" id="pg-dest" required>
+              ${view.folders.map((f) => `<option value="${escHtml(f.name)}" ${f.name === chosen ? "selected" : ""}>${escHtml(f.name)}</option>`).join("")}
+            </select>
+          </div>
+          ${view.folders.length ? "" : warn(t("integrations.pages.noFolder"), "soft")}
+          <p class="int-note">${t("integrations.pages.again")}</p>
+          <div class="int-links">
+            <button class="btn sm" type="button" data-edit>${t("integrations.replace")}</button>
+            <button class="btn sm ghost danger-text" type="button" data-disconnect>${t("integrations.disconnect")}</button>
+          </div>
+          ${error}
+        </div>
+        <footer class="int-drawer-foot"><button class="btn primary" type="submit" ${view.folders.length ? "" : "disabled"}>${icon("folder-input", 14)}<span>${t("integrations.pages.start")}</span></button></footer>
+      </form>`;
+  }
+  const { url, fields } = PAGES[id];
+  const input = (f) => `
+    <label class="form-label" for="pg-${f}">${t(`integrations.pages.${f}`)}</label>
+    <input class="input" id="pg-${f}" name="${f}" type="${f === "token" ? "password" : "text"}" required spellcheck="false" autocomplete="${f === "token" ? "new-password" : "off"}" ${f === "site" ? 'placeholder="empresa.atlassian.net"' : ""} />`;
+  return `
+    <form class="int-drawer-form" data-mode="connect" autocomplete="off">
+      <div class="int-drawer-body">
+        ${keyWarning}
+        <ol class="int-steps">
+          ${step(
+            t(`integrations.${id}.step1`),
+            `<p>${t(`integrations.${id}.step1Help`)}</p><a class="btn sm" href="${url}" target="_blank" rel="noopener noreferrer">${icon("external-link", 14)}<span>${t("integrations.out.open", { name: id === "notion" ? "Notion" : "Atlassian" })}</span></a>`,
+          )}
+          ${id === "notion" ? step(t("integrations.notion.step2"), `<p>${t("integrations.notion.step2Help")}</p>`) : ""}
+          ${step(t(`integrations.${id}.paste`), fields.map(input).join(""))}
+        </ol>
+        <p class="int-note">${t("integrations.pages.privacy")}</p>
+        ${error}
+      </div>
+      <footer class="int-drawer-foot">
+        <button class="btn primary" type="submit" ${view.data.encryption ? "" : "disabled"}>${icon("plug", 14)}<span>${t("integrations.testConnect")}</span></button>
+        ${acc ? `<button class="btn ghost" type="button" data-cancel>${t("common.cancel")}</button>` : ""}
+      </footer>
+    </form>`;
+}
+
+function bindPages(id, root) {
+  const form = root.querySelector("form");
+  const run = runner(root);
+  const spaces = root.querySelector("#pg-spaces");
+  if (spaces) void paintSpaces(spaces, accountOf(id));
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    void run(form.querySelector('button[type="submit"]'), async () => {
+      if (form.dataset.mode === "connect") {
+        await api.post(`/integrations/pages/${id}`, Object.fromEntries(PAGES[id].fields.map((f) => [f, root.querySelector(`#pg-${f}`).value])));
+        await refresh();
+        return paintDrawer(id);
+      }
+      try {
+        const job = await api.post(`/integrations/${accountOf(id).id}/import`, {
+          collection: root.querySelector("#pg-dest").value,
+          spaces: [...root.querySelectorAll('input[name="space"]:checked')].map((i) => i.value),
+        });
+        document.querySelector("#int-drawer [data-close]")?.click();
+        await openImportProgress(job.job_id);
+      } finally {
+        await refresh().catch(() => {}); // o selo do cartão reflete o resultado da listagem
+      }
+    });
+  });
+  root.querySelector("[data-edit]")?.addEventListener("click", () => paintDrawer(id, { editing: true }));
+  root.querySelector("[data-cancel]")?.addEventListener("click", () => paintDrawer(id));
+  root.querySelector("[data-disconnect]")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const ok = await uiConfirm({ title: t("integrations.git.disconnectQ"), message: t("integrations.pages.disconnectHelp"), confirmLabel: t("integrations.disconnect"), tone: "danger" });
+    if (!ok) return;
+    void run(btn, async () => {
+      await api.del(`/integrations/${accountOf(id).id}`);
+      await refresh();
+      paintDrawer(id);
+    });
+  });
+}
+
+async function paintSpaces(box, acc) {
+  try {
+    const list = await api.get(`/integrations/${acc.id}/spaces`);
+    const chosen = acc.settings?.spaces || [];
+    box.innerHTML = list.length
+      ? list.map((s) => `<label class="check-row"><input type="checkbox" name="space" value="${escHtml(s.id)}" ${chosen.includes(s.id) ? "checked" : ""} /><span>${escHtml(s.name)}</span></label>`).join("")
+      : `<span class="muted">${t("integrations.pages.noSpaces")}</span>`;
+  } catch (err) {
+    box.innerHTML = `<div class="form-error">${escHtml(errorText(err))}</div>`;
+  }
+}
+
 /* ---------------------------------------------------------------- avisos de saída */
 
 function noticesFields(id, settings) {
@@ -318,7 +555,7 @@ function outgoingDrawer(id, { editing = false, secret = "" } = {}) {
         <div class="int-drawer-body">
           ${keyWarning}
           ${acc.last_error ? `<div class="form-error">${escHtml(acc.last_error)}</div>` : ""}
-          ${secret ? `<div class="int-secret"><strong>${t("integrations.out.secret")}</strong><p>${t("integrations.out.secretHelp")}</p>${copyBox(secret)}</div>` : ""}
+          ${secret ? secretBox(t("integrations.out.secret"), t("integrations.out.secretHelp"), secret) : ""}
           <dl class="int-facts">
             <div><dt>${t("integrations.out.dest")}</dt><dd>${escHtml(acc.account?.name || acc.label)}</dd></div>
             <div><dt>${t("integrations.out.lastSent")}</dt><dd>${fmtAgo(acc.last_ok_at)}</dd></div>
@@ -362,21 +599,7 @@ function outgoingDrawer(id, { editing = false, secret = "" } = {}) {
 function bindOutgoing(id, root) {
   bindCopy(root);
   const form = root.querySelector("form");
-  const box = root.querySelector("#out-error");
-  // roda a ação com o botão travado; o erro aparece no próprio painel
-  const run = async (btn, fn) => {
-    box.classList.add("hidden");
-    btn.disabled = true;
-    try {
-      await fn();
-    } catch (ex) {
-      box.textContent = ex.detail || ex.message;
-      box.classList.remove("hidden");
-      box.scrollIntoView({ block: "nearest" });
-    } finally {
-      btn.disabled = false;
-    }
-  };
+  const run = runner(root);
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const btn = form.querySelector('button[type="submit"]');

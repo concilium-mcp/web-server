@@ -2,7 +2,7 @@
 import { api } from "../api.js";
 import { t } from "../i18n.js";
 import { icon, loadIcons } from "../icons.js";
-import { escHtml, fmtDate, fmtAgo, uiConfirm, uiError } from "../ui.js";
+import { escHtml, fmtDate, fmtAgo, uiConfirm, uiError, showLoadError } from "../ui.js";
 import { state } from "../state.js";
 import { accessChips } from "../access.js";
 
@@ -44,8 +44,8 @@ async function renderConnectionsList() {
   let grants;
   try {
     grants = await api.get("/oauth/grants", all ? { all: "true" } : undefined);
-  } catch {
-    body.innerHTML = `<div class="results-empty">${t("connections.loadFailed")}</div>`;
+  } catch (err) {
+    showLoadError(body, { title: t("connections.loadFailed"), err, retry: () => renderConnectionsList() });
     return;
   }
   body.innerHTML = `

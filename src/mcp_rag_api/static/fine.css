@@ -1779,6 +1779,25 @@ html[data-theme="light"] .graph-page > .graph-wrap {
   font-size: 13px;
 }
 
+/* a tela não carregou: aviso no lugar do conteúdo, com Tentar de novo */
+.load-error .empty-hero-icon {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.load-error .muted {
+  line-height: 1.5;
+  text-wrap: balance;
+}
+
+.load-error .btn {
+  margin-top: 10px;
+}
+
+.load-error .btn.spinning svg {
+  animation: sync-spin 0.7s linear infinite;
+}
+
 .connect-url {
   display: inline-flex;
   align-items: center;
@@ -2614,6 +2633,10 @@ button.boards-th:is(:hover, .active) {
 
 .kb-stat.danger,
 .kb-count.danger,
+.kb-meta.ok {
+  color: var(--success);
+}
+
 .kb-meta.danger {
   color: var(--danger);
 }
@@ -3712,6 +3735,10 @@ button.int-card:hover .int-cta.go {
   color: var(--success);
 }
 
+.int-cta.wait {
+  color: var(--text-dim);
+}
+
 .int-cta.error {
   color: var(--danger);
 }
@@ -3946,6 +3973,22 @@ html[data-theme="light"] .int-drawer {
   color: var(--text-dim);
 }
 
+.int-lead {
+  margin: 0 0 12px;
+  line-height: 1.5;
+}
+
+.int-points {
+  margin: 0;
+  padding-left: 18px;
+  line-height: 1.8;
+  color: var(--text-dim);
+}
+
+.int-drawer-body .advanced {
+  margin-top: 16px;
+}
+
 /* segredo da assinatura: aparece só uma vez, logo depois de conectar */
 .int-secret {
   margin-bottom: 18px;
@@ -4033,6 +4076,11 @@ html[data-theme="light"] .int-drawer {
   display: flex;
   gap: 8px;
   margin-top: 8px;
+}
+
+.int-spaces {
+  max-height: 220px;
+  overflow-y: auto;
 }
 
 .check-row {

@@ -2,7 +2,7 @@
 import { api } from "./api.js";
 import { syncFavicon } from "./brand.js";
 import { t } from "./i18n.js";
-import { icon, loadIcons } from "./icons.js";
+import { icon, loadIcons, preloadErrorIcons } from "./icons.js";
 import { brandLogo, enhancePasswordFields } from "./ui.js";
 import { mfaStepHtml, bindMfaStep } from "./mfa-step.js";
 import { state, store } from "./state.js";
@@ -47,7 +47,7 @@ function renderLogin(message = "") {
       if (result.mfa_required) renderMfaStep(result.mfa_token, enter);
       else enter(result);
     } catch (err) {
-      error.textContent = err.status === 401 ? t("login.invalid") : err.status === 429 ? err.detail : t("login.failed");
+      error.textContent = err.status === 401 ? t("login.invalid") : err.status === 429 ? err.detail : err.status === 0 || err.status >= 500 ? err.message : t("login.failed");
       error.classList.remove("hidden");
     }
   });
@@ -110,6 +110,7 @@ new MutationObserver((mutations) => {
 
 /* ---------------------------------------------------------------- boot */
 
+preloadErrorIcons();
 syncFavicon(); // ícone da aba na cor do tema aplicado pelo boot.js
 
 (async function boot() {

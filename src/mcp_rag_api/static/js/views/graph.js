@@ -3,7 +3,7 @@ import { api } from "../api.js";
 import { t } from "../i18n.js";
 import { graphTheme } from "../theme.js";
 import { icon, loadIcons } from "../icons.js";
-import { escHtml, debounce, scrollArrows } from "../ui.js";
+import { escHtml, debounce, scrollArrows, showLoadError } from "../ui.js";
 import { state, colorFor, groupColor, store } from "../state.js";
 import { on } from "../events.js";
 import { closePanel, openConnectModal, openDocumentPanel } from "./docpanel.js";
@@ -303,8 +303,11 @@ async function loadGraph() {
       state.graphMode === "3d" ? load3dLibrary() : null,
     ]);
     data = resp;
-  } catch {
-    if (req === graphRequest) graphMessage(state.graphMode === "3d" && !window.ForceGraph3D ? t("graph.mode3dFailed") : t("graph.loadFailed"));
+  } catch (err) {
+    if (req !== graphRequest) return;
+    if (state.graphMode === "3d" && !window.ForceGraph3D) return graphMessage(t("graph.mode3dFailed"));
+    graphMessage("");
+    showLoadError(document.getElementById("graph-empty"), { title: t("graph.loadFailed"), err, retry: loadGraph });
     return;
   }
   // resposta atrasada de um filtro anterior: descarta
