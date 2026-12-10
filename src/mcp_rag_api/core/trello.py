@@ -372,6 +372,8 @@ async def start_mirror(
     bid = uuid.UUID(board["id"])
     creds, _ = await integrations.credentials_of(iid)
     link = await integrations.board_link(bid)
+    if link and link["provider"] != "trello":
+        raise KBError("Este quadro já está ligado a outra ferramenta.")
     async with _client(creds) as tr:
         if link and link["integration_id"] == str(iid):
             ext = link["external_id"]

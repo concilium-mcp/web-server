@@ -8,7 +8,7 @@ import pytest
 
 from mcp_rag_api import db
 from mcp_rag_api.config import get_settings
-from mcp_rag_api.core import dash_auth, documents, page_import
+from mcp_rag_api.core import dash_auth, documents, page_import, remote_api
 from mcp_rag_api.main import app
 from mcp_rag_api.security import DEV_PRINCIPAL as ADMIN
 from mcp_rag_api.security import KBError
@@ -114,7 +114,7 @@ async def base(monkeypatch):
     await documents.create_collection(ADMIN, COLLECTION)
     await db.pool().execute("DELETE FROM integrations")
     await db.pool().execute("DELETE FROM documents WHERE source IN ('notion', 'confluence')")
-    yield lambda service: monkeypatch.setattr(page_import, "_transport", httpx.MockTransport(service))
+    yield lambda service: monkeypatch.setattr(remote_api, "_transport", httpx.MockTransport(service))
     await db.pool().execute("DELETE FROM integrations")
     await db.pool().execute("DELETE FROM documents WHERE source IN ('notion', 'confluence')")
 
@@ -183,10 +183,12 @@ async def test_bad_credentials_and_sites(base):
         await page_import.connect(ADMIN, "notion", token="ntn_errado")
     assert "ntn_errado" not in str(e.value)
     for site in ("evil.com", "acme.atlassian.net.evil.com", "127.0.0.1", "a@b", "https://evil.com/acme.atlassian.net"):
-        with pytest.raises(KBError, match="Confluence Cloud"):
+        with pytest.raises(KBError, match="site da Atlassian"):
             await page_import.connect(ADMIN, "confluence", token="x", site=site, email="a@acme.com")
     assert (
-        page_import._site("https://Acme.atlassian.net/wiki/home") == page_import._site("acme") == "acme.atlassian.net"
+        remote_api.site_host("https://Acme.atlassian.net/wiki/home")
+        == remote_api.site_host("acme")
+        == "acme.atlassian.net"
     )
 
 
@@ -202,7 +204,7 @@ async def test_confluence_import(base):
     assert doc["metadata"]["url"] == "https://acme.atlassian.net/wiki/spaces/RH/pages/2/Folgas"
     assert (await _doc("confluence:1"))["content"] == "[[Folgas]]"
     saved = await db.pool().fetchval("SELECT settings FROM integrations")
-    assert saved == {"collection": COLLECTION, "spaces": ["9"]}
+    assert saved == {"collection": COLLECTION, "spaces": ["9"], "links": []}
     service.version = 2
     assert await _import(out["id"], ["9"]) == {"RH/Início": False, "RH/Regras/Folgas": True}
     assert (await _doc("confluence:2"))["content"] == "Versão 2"

@@ -425,7 +425,7 @@ curl -s -X PUT $API/agents/suporte/autonomy -H "Authorization: Bearer $KEY" -H "
   -d '{"auto_apply_updates": true}'
 ```
 
-### Receber avisos (webhook, Slack, Discord, Teams, Telegram)
+### Receber avisos (webhook, Slack, Discord, Teams, Telegram, e-mail)
 
 Na dashboard, em **Integrações** (admin), escolha o destino, os eventos e, se quiser, uma pasta principal. Conectar manda um aviso de teste e só salva se o destino aceitar. É preciso ter `INTEGRATIONS_ENCRYPTION_KEY` no servidor. n8n, Make e Zapier recebem o mesmo formato do webhook:
 
@@ -445,6 +445,7 @@ Na dashboard, em **Integrações** (admin), escolha o destino, os eventos e, se 
 - **Conteúdo:** o texto da nota ou do cartão não é enviado.
 - **Assinatura:** `X-Concilium-Signature` é `sha256=` mais o HMAC-SHA256 do corpo, com o segredo mostrado ao conectar.
 - **Repetição:** se o destino falhar, há até 6 tentativas com espera crescente. Um aviso pode chegar mais de uma vez: use o `id` para descartar repetidos.
+- **E-mail:** sai pelo seu servidor SMTP, sempre com TLS (portas 465, 587, 2525 ou 25), para até 10 destinatários. No Gmail, use uma senha de app. Avisos seguidos vão juntos numa mensagem.
 - **Rede interna:** endereços internos e `http` são recusados. Se o destino roda na sua rede (ex.: n8n no mesmo servidor), defina `OUTGOING_ALLOW_PRIVATE=true`.
 
 ### Ligar os cartões ao GitHub e ao GitLab
@@ -462,6 +463,23 @@ Em **Integrações** (admin), abra GitHub ou GitLab e clique em **Gerar endereç
 - **Mover o cartão é opcional:** para revisão quando a MR abre (rascunho não conta), para feito quando ela é mergeada.
 - **Ignorados:** MRs de forks, tags e a branch padrão (nela, só commits que citam o id).
 
+### Ver os prazos no Google Agenda
+
+Em **Integrações** (admin), abra Google Agenda, escolha a pasta (ou todas) e clique em **Gerar endereço**. No Google Agenda, adicione o endereço em **Outras agendas > De URL**. Outros programas que leem iCalendar (.ics) também servem.
+
+- **O que vem:** um evento de dia inteiro por cartão aberto com prazo: título, quadro, coluna e link. Cartões concluídos ou arquivados saem.
+- **Atraso:** quem decide quando ler é o Google; pode levar até um dia.
+- **Segurança:** o endereço é o segredo. Quem tiver o link vê os prazos. **Gerar novo endereço** desliga o anterior.
+- **Só leitura:** mudar o evento na agenda não muda o cartão.
+
+### Transformar erros do Sentry em cartões
+
+No Sentry, crie uma integração interna (**Settings > Custom Integrations**) com o endereço `/integrations/sentry/webhook` do seu servidor, permissão **Read** em *Issue & Event* e o webhook **issue** marcado. Depois, em **Integrações** (admin), cole o Client Secret e escolha o quadro.
+
+- **Erro novo** vira um cartão com a etiqueta `sentry`, o projeto, o nível, a prioridade e o link. Erros que já existiam antes de conectar não vêm.
+- **Acompanhar (opcional):** resolvido no Sentry conclui o cartão; se o erro voltar, o cartão reabre. Desligado, isso só entra na atividade.
+- **Limite:** 50 cartões por hora. O que passar disso não vira cartão, e o painel avisa.
+
 ### Importar páginas do Notion e do Confluence
 
 Em **Integrações** (admin), abra Notion ou Confluence, cole o token e escolha a pasta principal de destino. No Confluence, escolha também os espaços. É preciso ter `INTEGRATIONS_ENCRYPTION_KEY` no servidor.
@@ -477,6 +495,43 @@ Em **Integrações** (admin), abra Notion ou Confluence, cole o token e escolha 
 - **Links:** link entre páginas importadas vira `[[Título]]`. Com título repetido, fica o link para o original.
 - **Não vêm:** imagens e anexos (fica o nome do arquivo), comentários e páginas sem texto. No Notion, as propriedades dos itens de uma base entram no começo da nota.
 - **Limite:** 5.000 páginas por importação.
+
+### Importar arquivos do Google Drive, OneDrive, Dropbox e Figma
+
+Em **Integrações** (admin), abra o serviço, siga os passos do painel e cole os endereços das pastas. É preciso ter `INTEGRATIONS_ENCRYPTION_KEY` no servidor.
+
+| | Credencial | O que colar |
+|---|---|---|
+| Google Drive | chave JSON de uma conta de serviço; compartilhe a pasta com o e-mail dela, como leitor | endereço da pasta |
+| OneDrive / SharePoint (contas de empresa) | aplicativo no Microsoft Entra com `Sites.Read.All` (Application) e consentimento do administrador | endereço da pasta na barra do navegador, não o link de compartilhar |
+| Dropbox | app com `files.metadata.read` e `files.content.read`, autorizado pelo botão do painel | caminho (`/Clientes`) ou endereço da pasta |
+| Figma | personal access token de leitura | endereço do arquivo ou do projeto |
+
+- **O que vem:** PDF (com OCR), Word (.docx), Markdown e texto, de até 25 MB, com as subpastas. Do Google, também os Documentos e as Apresentações (só o texto). Do Dropbox, também o Paper. Do Figma, os textos de cada página e quadro.
+- **Não vêm:** planilhas, imagens e outros formatos.
+- **Importar de novo:** igual ao Notion: atualiza o que mudou, sem duplicar, e não sobrescreve nota editada aqui.
+- **OneDrive:** `Sites.Read.All` deixa o aplicativo ler todos os sites da empresa; o Concilium só lê as pastas coladas.
+- **Figma:** o plano gratuito libera poucas leituras de arquivo por mês. Quando o limite acaba, o arquivo aparece na lista de erros.
+- **Limite:** 5.000 arquivos por importação.
+
+### Importar tarefas do Linear, Jira, Asana e ClickUp
+
+Em **Integrações** (admin), abra a ferramenta, cole o token e escolha o que trazer e a pasta principal de destino. É preciso ter `INTEGRATIONS_ENCRYPTION_KEY` no servidor.
+
+| | Token | Vira quadro | Vira coluna |
+|---|---|---|---|
+| Linear | Personal API key, com permissão de leitura | cada time | cada status |
+| Jira (só Cloud) | API token da Atlassian, com o e-mail da conta | cada projeto | cada status |
+| Asana | Personal access token | cada projeto | cada seção, mais uma de concluídas |
+| ClickUp | API Token pessoal | cada lista | cada status |
+
+- **O que vem:** as tarefas abertas e as concluídas nos últimos 30 dias, com título, descrição, prazo e etiquetas. Responsável, prioridade, tarefa mãe e o link para o original ficam no fim da descrição. Subtarefas viram cartões (menos no Asana, onde não vêm).
+- **Colunas:** todos os status de concluído viram uma coluna só.
+- **Importar de novo:** atualiza sem duplicar, campo a campo. O que você mudou aqui (a coluna, por exemplo) fica como está; os outros campos seguem o original.
+- **Canceladas:** no Linear, a tarefa cancelada não vem; se já tinha vindo, o cartão é arquivado.
+- **Só leitura:** nada é alterado na ferramenta de origem. Comentários e anexos não vêm.
+- **Avisos:** importações, inclusive as do Notion e do Confluence, não disparam os avisos de saída.
+- **Limite:** 2.000 tarefas por importação.
 
 ## 11. Referência
 

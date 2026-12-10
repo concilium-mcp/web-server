@@ -24,6 +24,10 @@ const CATALOG = [
   { id: "trello", name: () => "Trello", logo: '<span class="int-logo trello" aria-hidden="true"><span></span><span></span></span>', action: "connect" },
   { id: "notion", name: () => "Notion", logo: `<span class="int-logo notion" aria-hidden="true">${NOTION_MARK}</span>`, action: "connect" },
   { id: "confluence", name: () => "Confluence", logo: brand("confluence"), action: "connect" },
+  { id: "linear", name: () => "Linear", logo: brand("linear"), action: "connect" },
+  { id: "jira", name: () => "Jira", logo: brand("jira"), action: "connect" },
+  { id: "asana", name: () => "Asana", logo: brand("asana"), action: "connect" },
+  { id: "clickup", name: () => "ClickUp", logo: brand("clickup"), action: "connect" },
   { id: "github", name: () => "GitHub", logo: brand("github"), action: "connect" },
   { id: "gitlab", name: () => "GitLab", logo: brand("gitlab"), action: "connect" },
   { id: "slack", name: () => "Slack", logo: brand("slack"), action: "connect" },
@@ -34,17 +38,13 @@ const CATALOG = [
   { id: "n8n", name: () => "n8n", logo: brand("n8n"), action: "connect" },
   { id: "make", name: () => "Make", logo: brand("make"), action: "connect" },
   { id: "zapier", name: () => "Zapier", logo: brand("zapier"), action: "connect" },
-  { id: "google-drive", name: () => "Google Drive", logo: brand("google-drive"), soon: true },
-  { id: "onedrive", name: () => "OneDrive / SharePoint", logo: brand("onedrive"), soon: true },
-  { id: "dropbox", name: () => "Dropbox", logo: brand("dropbox"), soon: true },
-  { id: "email", name: () => t("integrations.email.name"), logo: glyph("mail"), soon: true },
-  { id: "jira", name: () => "Jira", logo: brand("jira"), soon: true },
-  { id: "linear", name: () => "Linear", logo: brand("linear"), soon: true },
-  { id: "asana", name: () => "Asana", logo: brand("asana"), soon: true },
-  { id: "clickup", name: () => "ClickUp", logo: brand("clickup"), soon: true },
-  { id: "google-calendar", name: () => t("integrations.google-calendar.name"), logo: brand("google-calendar"), soon: true },
-  { id: "sentry", name: () => "Sentry", logo: brand("sentry"), soon: true },
-  { id: "figma", name: () => "Figma", logo: brand("figma"), soon: true },
+  { id: "google-drive", name: () => "Google Drive", logo: brand("google-drive"), action: "connect" },
+  { id: "onedrive", name: () => "OneDrive / SharePoint", logo: brand("onedrive"), action: "connect" },
+  { id: "dropbox", name: () => "Dropbox", logo: brand("dropbox"), action: "connect" },
+  { id: "email", name: () => t("integrations.email.name"), logo: glyph("mail"), action: "connect" },
+  { id: "google-calendar", name: () => t("integrations.google-calendar.name"), logo: brand("google-calendar"), action: "connect" },
+  { id: "sentry", name: () => "Sentry", logo: brand("sentry"), action: "connect" },
+  { id: "figma", name: () => "Figma", logo: brand("figma"), action: "connect" },
 ];
 
 // avisos de saída: campos de cada destino (o passo a passo vem do i18n, integrations.<id>.step1..2)
@@ -54,6 +54,16 @@ const OUTGOING = {
   discord: { fields: [URL_FIELD] },
   teams: { fields: [URL_FIELD] },
   telegram: { fields: [{ key: "token", type: "password" }, { key: "chat_id", type: "text" }], docs: "https://t.me/BotFather" },
+  email: {
+    fields: [
+      { key: "host", type: "text", placeholder: "smtp.gmail.com" },
+      { key: "port", type: "number", value: 587 },
+      { key: "user", type: "text" },
+      { key: "password", type: "password" },
+      { key: "sender", type: "email", optional: true },
+      { key: "to", type: "text" },
+    ],
+  },
   webhook: { fields: [URL_FIELD], signed: true },
   n8n: { fields: [URL_FIELD], signed: true },
   make: { fields: [URL_FIELD], signed: true },
@@ -66,20 +76,38 @@ const CHAT_DEFAULT = ["card.review", "card.done", "card.blocked"];
 // recebem commits, MR/PR e CI por webhook: só o segredo gerado aqui, nenhum token deles
 const GIT = ["github", "gitlab"];
 // conectado, mas o repositório ainda não mandou nada (webhook por criar ou segredo errado)
-const gitWaiting = (acc) => GIT.includes(acc?.provider) && !Object.keys(acc.account?.repos || {}).length;
+const gitWaiting = (acc) =>
+  (GIT.includes(acc?.provider) && !Object.keys(acc.account?.repos || {}).length) ||
+  (acc?.provider === "google-calendar" && !acc.account?.read_at) ||
+  (acc?.provider === "sentry" && !acc.account?.received_at);
 
-// páginas viram notas: um token, um destino e a importação (que também atualiza)
-const PAGES = {
-  notion: { url: "https://app.notion.com/developers/connections", fields: ["token"] },
-  confluence: { url: "https://id.atlassian.com/manage/api-tokens", fields: ["site", "email", "token"] },
+// páginas viram notas e tarefas viram cartões: um token, um destino e a importação (que também atualiza)
+// pick: rota que lista o que dá para escolher (espaços, times, projetos)
+const ATLASSIAN = { url: "https://id.atlassian.com/manage/api-tokens", site: "Atlassian", fields: ["site", "email", "token"] };
+// arquivos: em vez de uma lista, a pessoa cola os endereços das pastas (links)
+const FILES = { kind: "pages", texts: "files", links: true, ownLabels: true };
+const SECRETS = ["token", "secret"];
+const IMPORTS = {
+  notion: { kind: "pages", url: "https://app.notion.com/developers/connections", site: "Notion", fields: ["token"], extraStep: true },
+  confluence: { kind: "pages", pick: "spaces", ...ATLASSIAN },
+  linear: { kind: "tasks", pick: "projects", url: "https://linear.app/settings/account/security", site: "Linear", fields: ["token"] },
+  jira: { kind: "tasks", pick: "projects", ...ATLASSIAN },
+  asana: { kind: "tasks", pick: "projects", url: "https://app.asana.com/0/my-apps", site: "Asana", fields: ["token"] },
+  clickup: { kind: "tasks", pick: "projects", url: "https://app.clickup.com/settings/apps", site: "ClickUp", fields: ["token"] },
+  "google-drive": { ...FILES, url: "https://console.cloud.google.com/iam-admin/serviceaccounts", site: "Google Cloud", fields: ["token"], extraStep: true },
+  onedrive: { ...FILES, url: "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade", site: "Microsoft Entra", fields: ["tenant", "client_id", "secret"], extraStep: true },
+  dropbox: { ...FILES, url: "https://www.dropbox.com/developers/apps", site: "Dropbox", fields: ["client_id", "secret", "token"] },
+  figma: { ...FILES, url: "https://www.figma.com/settings", site: "Figma", fields: ["token"] },
 };
 
 const DRAWERS = {
   mcp: { html: mcpDrawer, bind: bindMcp },
   "claude-code": { html: claudeCodeDrawer, bind: bindClaudeCode },
+  "google-calendar": { html: calendarDrawer, bind: bindCalendar },
+  sentry: { html: sentryDrawer, bind: bindSentry },
   obsidian: { html: obsidianDrawer, bind: bindObsidian },
   trello: { html: trelloDrawer, bind: bindTrello },
-  ...Object.fromEntries(Object.keys(PAGES).map((id) => [id, { html: (opts) => pagesDrawer(id, opts), bind: (root) => bindPages(id, root) }])),
+  ...Object.fromEntries(Object.keys(IMPORTS).map((id) => [id, { html: (opts) => importDrawer(id, opts), bind: (root) => bindImport(id, root) }])),
   ...Object.fromEntries(GIT.map((id) => [id, { html: (opts) => gitDrawer(id, opts), bind: (root) => bindGit(id, root) }])),
   ...Object.fromEntries(Object.keys(OUTGOING).map((id) => [id, { html: (opts) => outgoingDrawer(id, opts), bind: (root) => bindOutgoing(id, root) }])),
 };
@@ -415,10 +443,189 @@ function bindGit(id, root) {
   });
 }
 
-/* ---------------------------------------------------------------- Notion e Confluence */
+/* ---------------------------------------------------------------- Google Agenda e Sentry */
 
-function pagesDrawer(id, { editing = false } = {}) {
+const publicWarnings = () => `${view.data.encryption ? "" : warn(t("integrations.noKey"))}${view.data.webhooks ? "" : warn(t("integrations.git.noHttps"), "soft")}`;
+
+function bindDisconnect(id, root, run) {
+  root.querySelector("[data-disconnect]")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const ok = await uiConfirm({ title: t("integrations.git.disconnectQ"), message: t(`integrations.${id}.disconnectHelp`), confirmLabel: t("integrations.disconnect"), tone: "danger" });
+    if (!ok) return;
+    void run(btn, async () => {
+      await api.del(`/integrations/${accountOf(id).id}`);
+      await refresh();
+      paintDrawer(id);
+    });
+  });
+}
+
+function calendarDrawer({ url = "" } = {}) {
+  const acc = accountOf("google-calendar");
+  const folder = `
+    <div class="int-notices">
+      <label class="form-label" for="cal-folder">${t("integrations.out.folder")}</label>
+      <select class="input" id="cal-folder">
+        <option value="">${t("boards.allPlaces")}</option>
+        ${view.folders.map((f) => `<option value="${f.id}" ${acc?.settings?.collection_id === f.id ? "selected" : ""}>${escHtml(f.name)}</option>`).join("")}
+      </select>
+    </div>`;
+  const steps = `
+    <ol class="int-steps">
+      ${step(t("integrations.google-calendar.step1"), `<p>${t("integrations.google-calendar.step1Help")}</p>${copyBox(url)}`)}
+      ${step(
+        t("integrations.google-calendar.step2"),
+        `<p>${t("integrations.google-calendar.step2Help")}</p><a class="btn sm" href="https://calendar.google.com/calendar/u/0/r/settings/addbyurl" target="_blank" rel="noopener noreferrer">${icon("external-link", 14)}<span>${t("integrations.out.open", { name: t("integrations.google-calendar.name") })}</span></a>`,
+      )}
+    </ol>`;
+  return `
+    <form class="int-drawer-form" data-mode="${acc ? "settings" : "connect"}">
+      <div class="int-drawer-body">
+        ${publicWarnings()}
+        ${acc?.last_error ? `<div class="form-error">${escHtml(acc.last_error)}</div>` : ""}
+        ${acc ? "" : `<p class="int-lead">${t("integrations.google-calendar.lead")}</p>`}
+        ${url ? steps : ""}
+        ${acc && !url ? `<dl class="int-facts"><div><dt>${t("integrations.google-calendar.lastRead")}</dt><dd>${acc.account?.read_at ? fmtAgo(acc.account.read_at) : t("integrations.waiting")}</dd></div></dl>` : ""}
+        ${folder}
+        <p class="int-note">${t("integrations.google-calendar.privacy")}</p>
+        ${
+          acc
+            ? `<div class="int-links">
+                <button class="btn sm" type="button" data-rotate>${t("integrations.google-calendar.rotate")}</button>
+                <button class="btn sm ghost danger-text" type="button" data-disconnect>${t("integrations.disconnect")}</button>
+              </div>`
+            : ""
+        }
+        <div class="form-error hidden" id="out-error" role="alert"></div>
+      </div>
+      <footer class="int-drawer-foot"><button class="btn primary" type="submit" ${view.data.encryption ? "" : "disabled"}>${acc ? t("common.save") : `${icon("plug", 14)}<span>${t("integrations.google-calendar.generate")}</span>`}</button></footer>
+    </form>`;
+}
+
+function bindCalendar(root) {
+  bindCopy(root);
+  const id = "google-calendar";
+  const form = root.querySelector("form");
+  const run = runner(root);
+  const submit = form.querySelector('button[type="submit"]');
+  const body = () => ({ collection_id: root.querySelector("#cal-folder").value || null });
+  const connect = async () => {
+    const out = await api.post("/integrations/calendar", body());
+    await refresh();
+    paintDrawer(id, { url: out.url });
+  };
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    void run(submit, async () => {
+      if (form.dataset.mode === "connect") return connect();
+      await api.put(`/integrations/${accountOf(id).id}/calendar`, body());
+      await refresh();
+      submit.textContent = t("integrations.out.saved");
+    });
+  });
+  form.addEventListener("change", () => {
+    if (form.dataset.mode === "settings") submit.textContent = t("common.save");
+  });
+  root.querySelector("[data-rotate]")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const ok = await uiConfirm({ title: t("integrations.google-calendar.rotateQ"), message: t("integrations.google-calendar.rotateHelp"), confirmLabel: t("integrations.google-calendar.rotate"), tone: "danger" });
+    if (ok) void run(btn, connect);
+  });
+  bindDisconnect(id, root, run);
+}
+
+function sentryDrawer({ editing = false } = {}) {
+  const acc = accountOf("sentry");
+  const connecting = !acc || editing;
+  const options = `
+    <label class="form-label" for="sn-board">${t("integrations.sentry.board")}</label>
+    <select class="input" id="sn-board" required disabled><option value="">${t("common.loading")}</option></select>
+    <label class="check-row"><input type="checkbox" id="sn-follow" ${acc?.settings?.follow === false ? "" : "checked"} /><span>${t("integrations.sentry.follow")}</span></label>`;
+  return `
+    <form class="int-drawer-form" data-mode="${connecting ? "connect" : "settings"}" autocomplete="off">
+      <div class="int-drawer-body">
+        ${publicWarnings()}
+        ${acc?.last_error ? `<div class="form-error">${escHtml(acc.last_error)}</div>` : ""}
+        ${
+          connecting
+            ? `<ol class="int-steps">
+                ${step(
+                  t("integrations.sentry.step1"),
+                  `<p>${t("integrations.sentry.step1Help")}</p>${copyBox(`${location.origin}/integrations/sentry/webhook`)}<a class="btn sm" href="https://sentry.io/orgredirect/organizations/:orgslug/settings/developer-settings/" target="_blank" rel="noopener noreferrer">${icon("external-link", 14)}<span>${t("integrations.out.open", { name: "Sentry" })}</span></a>`,
+                )}
+                ${step(
+                  t("integrations.sentry.step2"),
+                  `<p>${t("integrations.sentry.step2Help")}</p><label class="form-label" for="sn-secret">Client Secret</label><input class="input" id="sn-secret" type="password" required spellcheck="false" autocomplete="new-password" />`,
+                )}
+                ${step(t("integrations.sentry.step3"), options)}
+              </ol>`
+            : `<dl class="int-facts"><div><dt>${t("integrations.sentry.lastReceived")}</dt><dd>${acc.account?.received_at ? fmtAgo(acc.account.received_at) : t("integrations.waiting")}</dd></div></dl>
+               <div class="int-notices">${options}</div>`
+        }
+        <p class="int-note">${t("integrations.sentry.privacy")}</p>
+        ${
+          connecting
+            ? ""
+            : `<div class="int-links">
+                <button class="btn sm" type="button" data-edit>${t("integrations.replace")}</button>
+                <button class="btn sm ghost danger-text" type="button" data-disconnect>${t("integrations.disconnect")}</button>
+              </div>`
+        }
+        <div class="form-error hidden" id="out-error" role="alert"></div>
+      </div>
+      <footer class="int-drawer-foot">
+        <button class="btn primary" type="submit" ${view.data.encryption ? "" : "disabled"}>${connecting ? `${icon("plug", 14)}<span>${t("integrations.connect")}</span>` : t("common.save")}</button>
+        ${acc && editing ? `<button class="btn ghost" type="button" data-cancel>${t("common.cancel")}</button>` : ""}
+      </footer>
+    </form>`;
+}
+
+async function paintBoards(select, chosen) {
+  try {
+    const boards = await api.get("/boards");
+    select.innerHTML =
+      `<option value="">${t(boards.length ? "integrations.sentry.pickBoard" : "integrations.sentry.noBoard")}</option>` +
+      boards.map((b) => `<option value="${escHtml(b.id)}" ${b.id === chosen ? "selected" : ""}>${escHtml(b.name)} · ${escHtml(b.collection)}</option>`).join("");
+    select.disabled = false;
+  } catch (err) {
+    select.innerHTML = `<option value="">${escHtml(errorText(err))}</option>`;
+  }
+}
+
+function bindSentry(root) {
+  bindCopy(root);
+  const id = "sentry";
+  const form = root.querySelector("form");
+  const run = runner(root);
+  const submit = form.querySelector('button[type="submit"]');
+  void paintBoards(root.querySelector("#sn-board"), accountOf(id)?.settings?.board_id);
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    void run(submit, async () => {
+      const body = { board_id: root.querySelector("#sn-board").value, follow: root.querySelector("#sn-follow").checked };
+      if (form.dataset.mode === "connect") {
+        await api.post("/integrations/sentry", { ...body, secret: root.querySelector("#sn-secret").value });
+        await refresh();
+        return paintDrawer(id);
+      }
+      await api.put(`/integrations/${accountOf(id).id}/sentry`, body);
+      await refresh();
+      submit.textContent = t("integrations.out.saved");
+    });
+  });
+  form.addEventListener("change", () => {
+    if (form.dataset.mode === "settings") submit.textContent = t("common.save");
+  });
+  root.querySelector("[data-edit]")?.addEventListener("click", () => paintDrawer(id, { editing: true }));
+  root.querySelector("[data-cancel]")?.addEventListener("click", () => paintDrawer(id));
+  bindDisconnect(id, root, run);
+}
+
+/* ---------------------------------------------------------------- importações: notas, tarefas e arquivos */
+
+function importDrawer(id, { editing = false } = {}) {
   const acc = accountOf(id);
+  const { kind, texts = kind, links, ownLabels, pick, url, site, fields, extraStep } = IMPORTS[id];
   const keyWarning = view.data.encryption ? "" : warn(t("integrations.noKey"));
   const error = `<div class="form-error hidden" id="out-error" role="alert"></div>`;
   if (acc && !editing) {
@@ -429,28 +636,39 @@ function pagesDrawer(id, { editing = false } = {}) {
           ${keyWarning}
           ${acc.last_error ? `<div class="form-error">${escHtml(acc.last_error)}</div>` : ""}
           <dl class="int-facts"><div><dt>${t("integrations.account")}</dt><dd>${escHtml(acc.account?.name || acc.label)}</dd></div></dl>
+          ${id === "google-drive" ? `<p class="int-note">${t("integrations.google-drive.share")}</p>${copyBox(acc.account?.name || "")}` : ""}
           <div class="int-notices">
-            ${id === "confluence" ? `<fieldset class="int-events"><legend class="form-label">${t("integrations.pages.spaces")}</legend><div id="pg-spaces" class="int-spaces"><span class="muted">${t("common.loading")}</span></div></fieldset>` : ""}
+            ${links ? `<label class="form-label" for="pg-links">${t(`integrations.${id}.links`)}</label>
+              <textarea class="input" id="pg-links" rows="3" required spellcheck="false" aria-describedby="pg-links-help">${escHtml((acc.settings?.links || []).join("\n"))}</textarea>
+              <p class="int-note" id="pg-links-help">${t(`integrations.${id}.linksHelp`)}</p>` : ""}
+            ${pick ? `<fieldset class="int-events"><legend class="form-label">${t(`integrations.${id}.pick`)}</legend><div id="pg-pick" class="int-spaces"><span class="muted">${t("common.loading")}</span></div></fieldset>` : ""}
             <label class="form-label" for="pg-dest">${t("integrations.pages.dest")}</label>
             <select class="input" id="pg-dest" required>
               ${view.folders.map((f) => `<option value="${escHtml(f.name)}" ${f.name === chosen ? "selected" : ""}>${escHtml(f.name)}</option>`).join("")}
             </select>
           </div>
           ${view.folders.length ? "" : warn(t("integrations.pages.noFolder"), "soft")}
-          <p class="int-note">${t("integrations.pages.again")}</p>
+          <p class="int-note">${t(`integrations.${texts}.again`)}</p>
           <div class="int-links">
             <button class="btn sm" type="button" data-edit>${t("integrations.replace")}</button>
             <button class="btn sm ghost danger-text" type="button" data-disconnect>${t("integrations.disconnect")}</button>
           </div>
           ${error}
         </div>
-        <footer class="int-drawer-foot"><button class="btn primary" type="submit" ${view.folders.length ? "" : "disabled"}>${icon("folder-input", 14)}<span>${t("integrations.pages.start")}</span></button></footer>
+        <footer class="int-drawer-foot"><button class="btn primary" type="submit" ${view.folders.length ? "" : "disabled"}>${icon("folder-input", 14)}<span>${t(`integrations.${texts}.start`)}</span></button></footer>
       </form>`;
   }
-  const { url, fields } = PAGES[id];
-  const input = (f) => `
-    <label class="form-label" for="pg-${f}">${t(`integrations.pages.${f}`)}</label>
-    <input class="input" id="pg-${f}" name="${f}" type="${f === "token" ? "password" : "text"}" required spellcheck="false" autocomplete="${f === "token" ? "new-password" : "off"}" ${f === "site" ? 'placeholder="empresa.atlassian.net"' : ""} />`;
+  const label = (f) => `<label class="form-label" for="pg-${f}">${t(`integrations.${ownLabels ? id : "pages"}.${f}`)}</label>`;
+  const input = (f) =>
+    id === "google-drive"
+      ? `${label(f)}<textarea class="input" id="pg-${f}" rows="5" required spellcheck="false" autocomplete="off" placeholder='{ "type": "service_account", … }'></textarea>`
+      : `${label(f)}<input class="input" id="pg-${f}" name="${f}" type="${SECRETS.includes(f) ? "password" : "text"}" required spellcheck="false" autocomplete="${SECRETS.includes(f) ? "new-password" : "off"}" ${f === "site" ? 'placeholder="empresa.atlassian.net"' : ""} />`;
+  // o Dropbox só dá o código depois que o app existe: o link de autorizar leva a App key digitada
+  const paste =
+    id === "dropbox"
+      ? step(t("integrations.dropbox.paste"), fields.slice(0, 2).map(input).join("")) +
+        step(t("integrations.dropbox.step3"), `<p>${t("integrations.dropbox.step3Help")}</p><button class="btn sm" type="button" data-authorize>${icon("external-link", 14)}<span>${t("integrations.dropbox.authorize")}</span></button>${input("token")}`)
+      : step(t(`integrations.${id}.paste`), fields.map(input).join(""));
   return `
     <form class="int-drawer-form" data-mode="connect" autocomplete="off">
       <div class="int-drawer-body">
@@ -458,12 +676,12 @@ function pagesDrawer(id, { editing = false } = {}) {
         <ol class="int-steps">
           ${step(
             t(`integrations.${id}.step1`),
-            `<p>${t(`integrations.${id}.step1Help`)}</p><a class="btn sm" href="${url}" target="_blank" rel="noopener noreferrer">${icon("external-link", 14)}<span>${t("integrations.out.open", { name: id === "notion" ? "Notion" : "Atlassian" })}</span></a>`,
+            `<p>${t(`integrations.${id}.step1Help`)}</p><a class="btn sm" href="${url}" target="_blank" rel="noopener noreferrer">${icon("external-link", 14)}<span>${t("integrations.out.open", { name: site })}</span></a>`,
           )}
-          ${id === "notion" ? step(t("integrations.notion.step2"), `<p>${t("integrations.notion.step2Help")}</p>`) : ""}
-          ${step(t(`integrations.${id}.paste`), fields.map(input).join(""))}
+          ${extraStep ? step(t(`integrations.${id}.step2`), `<p>${t(`integrations.${id}.step2Help`)}</p>`) : ""}
+          ${paste}
         </ol>
-        <p class="int-note">${t("integrations.pages.privacy")}</p>
+        <p class="int-note">${t(`integrations.${texts}.privacy`)}</p>
         ${error}
       </div>
       <footer class="int-drawer-foot">
@@ -473,36 +691,45 @@ function pagesDrawer(id, { editing = false } = {}) {
     </form>`;
 }
 
-function bindPages(id, root) {
+function bindImport(id, root) {
+  const { kind, texts = kind, links, pick, fields } = IMPORTS[id];
+  bindCopy(root);
   const form = root.querySelector("form");
   const run = runner(root);
-  const spaces = root.querySelector("#pg-spaces");
-  if (spaces) void paintSpaces(spaces, accountOf(id));
+  const pickBox = root.querySelector("#pg-pick");
+  if (pickBox) void paintPick(pickBox, pick, accountOf(id));
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     void run(form.querySelector('button[type="submit"]'), async () => {
       if (form.dataset.mode === "connect") {
-        await api.post(`/integrations/pages/${id}`, Object.fromEntries(PAGES[id].fields.map((f) => [f, root.querySelector(`#pg-${f}`).value])));
+        await api.post(`/integrations/${kind}/${id}`, Object.fromEntries(fields.map((f) => [f, root.querySelector(`#pg-${f}`).value])));
         await refresh();
         return paintDrawer(id);
       }
       try {
-        const job = await api.post(`/integrations/${accountOf(id).id}/import`, {
+        const job = await api.post(`/integrations/${accountOf(id).id}/${kind === "tasks" ? "import-tasks" : "import"}`, {
           collection: root.querySelector("#pg-dest").value,
-          spaces: [...root.querySelectorAll('input[name="space"]:checked')].map((i) => i.value),
+          ...(pick ? { [pick]: [...pickBox.querySelectorAll("input:checked")].map((i) => i.value) } : {}),
+          ...(links ? { links: root.querySelector("#pg-links").value.split("\n").map((l) => l.trim()).filter(Boolean) } : {}),
         });
         document.querySelector("#int-drawer [data-close]")?.click();
-        await openImportProgress(job.job_id);
+        await openImportProgress(job.job_id, kind);
       } finally {
         await refresh().catch(() => {}); // o selo do cartão reflete o resultado da listagem
       }
     });
   });
+  root.querySelector("[data-authorize]")?.addEventListener("click", () => {
+    const key = root.querySelector("#pg-client_id");
+    if (!key.reportValidity()) return;
+    const query = new URLSearchParams({ client_id: key.value.trim(), response_type: "code", token_access_type: "offline" });
+    window.open(`https://www.dropbox.com/oauth2/authorize?${query}`, "_blank", "noopener,noreferrer");
+  });
   root.querySelector("[data-edit]")?.addEventListener("click", () => paintDrawer(id, { editing: true }));
   root.querySelector("[data-cancel]")?.addEventListener("click", () => paintDrawer(id));
   root.querySelector("[data-disconnect]")?.addEventListener("click", async (e) => {
     const btn = e.currentTarget;
-    const ok = await uiConfirm({ title: t("integrations.git.disconnectQ"), message: t("integrations.pages.disconnectHelp"), confirmLabel: t("integrations.disconnect"), tone: "danger" });
+    const ok = await uiConfirm({ title: t("integrations.git.disconnectQ"), message: t(`integrations.${texts}.disconnectHelp`), confirmLabel: t("integrations.disconnect"), tone: "danger" });
     if (!ok) return;
     void run(btn, async () => {
       await api.del(`/integrations/${accountOf(id).id}`);
@@ -512,13 +739,13 @@ function bindPages(id, root) {
   });
 }
 
-async function paintSpaces(box, acc) {
+async function paintPick(box, pick, acc) {
   try {
-    const list = await api.get(`/integrations/${acc.id}/spaces`);
-    const chosen = acc.settings?.spaces || [];
+    const list = await api.get(`/integrations/${acc.id}/${pick}`);
+    const chosen = acc.settings?.[pick] || [];
     box.innerHTML = list.length
-      ? list.map((s) => `<label class="check-row"><input type="checkbox" name="space" value="${escHtml(s.id)}" ${chosen.includes(s.id) ? "checked" : ""} /><span>${escHtml(s.name)}</span></label>`).join("")
-      : `<span class="muted">${t("integrations.pages.noSpaces")}</span>`;
+      ? list.map((s) => `<label class="check-row"><input type="checkbox" value="${escHtml(s.id)}" ${chosen.includes(s.id) ? "checked" : ""} /><span>${escHtml(s.name)}</span></label>`).join("")
+      : `<span class="muted">${t("integrations.pages.noneToPick")}</span>`;
   } catch (err) {
     box.innerHTML = `<div class="form-error">${escHtml(errorText(err))}</div>`;
   }
@@ -573,7 +800,7 @@ function outgoingDrawer(id, { editing = false, secret = "" } = {}) {
   }
   const input = (f) => `
     <label class="form-label" for="out-${f.key}">${t(`integrations.out.${f.key}`)}</label>
-    <input class="input" id="out-${f.key}" name="${f.key}" type="${f.type}" required spellcheck="false" autocomplete="${f.type === "password" ? "new-password" : "off"}" />`;
+    <input class="input" id="out-${f.key}" name="${f.key}" type="${f.type}" ${f.optional ? "" : "required"} ${f.placeholder ? `placeholder="${f.placeholder}"` : ""} ${f.value ? `value="${f.value}"` : ""} spellcheck="false" autocomplete="${f.type === "password" ? "new-password" : "off"}" />`;
   return `
     <form class="int-drawer-form" data-mode="connect" autocomplete="off">
       <div class="int-drawer-body">
@@ -583,7 +810,7 @@ function outgoingDrawer(id, { editing = false, secret = "" } = {}) {
             t(`integrations.${id}.step1`),
             `<p>${t(`integrations.${id}.step1Help`)}</p>${docs ? `<a class="btn sm" href="${docs}" target="_blank" rel="noopener noreferrer">${icon("external-link", 14)}<span>${t("integrations.out.open", { name: id === "telegram" ? "BotFather" : CATALOG.find((i) => i.id === id).name() })}</span></a>` : ""}`,
           )}
-          ${step(t(id === "telegram" ? "integrations.telegram.step2" : "integrations.out.pasteUrl"), `${id === "telegram" ? `<p>${t("integrations.telegram.step2Help")}</p>` : ""}${fields.map(input).join("")}`)}
+          ${step(t(["telegram", "email"].includes(id) ? `integrations.${id}.step2` : "integrations.out.pasteUrl"), `${id === "telegram" ? `<p>${t("integrations.telegram.step2Help")}</p>` : ""}${fields.map(input).join("")}`)}
           ${step(t("integrations.out.choose"), `<p>${t("integrations.out.privacy")}</p>${noticesFields(id, acc?.settings)}`)}
         </ol>
         ${signed ? `<p class="int-note">${t("integrations.out.signed")}</p>` : ""}

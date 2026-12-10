@@ -1,4 +1,4 @@
-"""Páginas do Notion e do Confluence viram notas.
+"""Páginas do Notion e do Confluence (e arquivos, por `file_sources`) viram notas.
 
 Importar de novo atualiza sem duplicar: a nota guarda de onde veio (external_id) e quando a página mudou lá.
 Nota editada aqui depois de importada não é sobrescrita. Página apagada lá não é apagada aqui.
@@ -12,23 +12,17 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-import httpx
-
 from ..db import pool
 from ..security import KBError, Principal
-from . import documents, folders, integrations, page_convert
+from . import documents, file_sources, folders, integrations, page_convert
 from .chunking import content_hash, normalize
 from .documents import parse_uuid
+from .remote_api import NAMES, Api, bulk_writer, check_token, site_host
 from .wikilinks import title_key
 
-NOTION_URL = "https://api.notion.com"
-NOTION_VERSION = "2026-12-01"
 MAX_PAGES = 5000
 MAX_UNKNOWN = 100  # pedaços de uma página enorme do Notion buscados à parte
-PROVIDERS = ("notion", "confluence")
-NAMES = {"notion": "Notion", "confluence": "Confluence"}
-# testes trocam o transporte por um serviço falso (httpx.MockTransport)
-_transport: httpx.AsyncBaseTransport | None = None
+PROVIDERS = ("notion", "confluence", *file_sources.PROVIDERS)
 
 
 @dataclass
@@ -40,6 +34,7 @@ class Page:
     parent: tuple[str, str] | None = None  # (tipo, id)
     folder: str = ""
     in_database: bool = False
+    extra: dict[str, Any] = field(default_factory=dict)  # o que cada serviço precisa para ler o conteúdo
 
 
 @dataclass
@@ -53,91 +48,25 @@ class Plan:
     links: dict[str, str] = field(default_factory=dict)  # id (Notion), título ou "id:…" (Confluence) → título
 
 
-# ---------------------------------------------------------------- HTTP
-
-
-class Api:
-    def __init__(self, provider: str, creds: dict[str, Any]) -> None:
-        self.provider = provider
-        if provider == "notion":
-            headers = {"Authorization": f"Bearer {creds['token']}", "Notion-Version": NOTION_VERSION}
-            self._http = httpx.AsyncClient(base_url=NOTION_URL, headers=headers, timeout=60, transport=_transport)
-            self.pause = 0.34  # limite deles: 180 por minuto
-        else:
-            self._http = httpx.AsyncClient(
-                base_url=f"https://{_site(creds['site'])}",
-                auth=(creds["email"], creds["token"]),
-                timeout=60,
-                transport=_transport,
-            )
-            self.pause = 0.1
-
-    async def __aenter__(self) -> "Api":
-        return self
-
-    async def __aexit__(self, *exc: object) -> None:
-        await self._http.aclose()
-
-    async def req(self, method: str, path: str, *, missing_ok: bool = False, **kwargs: Any) -> dict:
-        name = NAMES[self.provider]
-        for attempt in range(5):
-            try:
-                r = await self._http.request(method, path, **kwargs)
-            except httpx.HTTPError:
-                if attempt < 2:
-                    await asyncio.sleep(1 if _transport is None else 0)
-                    continue
-                raise KBError(f"Não consegui falar com o {name}. Tente de novo em instantes.") from None
-            if r.status_code in (429, 503, 529) and attempt < 4:
-                wait = r.headers.get("retry-after", "")
-                await asyncio.sleep(min(60, int(wait) if wait.isdigit() else 2**attempt) if _transport is None else 0)
-                continue
-            if _transport is None:
-                await asyncio.sleep(self.pause)
-            if missing_ok and r.status_code in (403, 404):
-                return {}
-            if r.status_code in (401, 403):
-                raise KBError(f"O {name} recusou o acesso ({r.status_code}): confira os dados da conexão.")
-            if r.status_code == 404:
-                raise KBError(f"O {name} não encontrou o endereço pedido (404).")
-            if r.status_code >= 300:
-                raise KBError(f"O {name} respondeu {r.status_code}.")
-            try:
-                data = r.json()
-            except ValueError:
-                raise KBError(f"O {name} respondeu num formato inesperado.") from None
-            return data if isinstance(data, dict) else {}
-        raise KBError(f"O {name} está limitando as requisições. Tente de novo em instantes.")
-
-
-def _site(value: str) -> str:
-    """ "empresa", "empresa.atlassian.net" ou a URL inteira → host. Só Confluence Cloud: o servidor vai chamar
-    esse endereço, então nenhum outro é aceito."""
-    host = re.sub(r"^https?://", "", (value or "").strip().lower()).split("/", 1)[0]
-    host = host if "." in host else f"{host}.atlassian.net"
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}\.atlassian\.net", host):
-        raise KBError("Informe o site do Confluence Cloud, como empresa.atlassian.net.")
-    return host
-
-
 # ---------------------------------------------------------------- conexão
 
 
-async def connect(p: Principal, provider: str, token: str = "", site: str = "", email: str = "") -> dict:
+async def connect(p: Principal, provider: str, token: str = "", site: str = "", email: str = "", **more: str) -> dict:
     p.require("admin")
     if provider not in PROVIDERS:
         raise KBError(f"Provedor desconhecido: {provider}.")
     integrations.require_key()
-    token = token.strip()
-    if not token or not token.isascii() or any(c.isspace() for c in token):
-        raise KBError("Cole o token completo, sem espaços.")
-    creds: dict[str, Any] = {"token": token}
+    if provider in file_sources.PROVIDERS:
+        data = {"token": token, "tenant": "", "client_id": "", "secret": ""} | more
+        creds, account = await file_sources.connect(provider, data)
+        return await integrations.save_integration(p, provider, account["name"], creds, account)
+    creds = {"token": check_token(token)}
     if provider == "notion":
         async with Api(provider, creds) as api:
             me = await api.req("GET", "/v1/users/me")
         name = (me.get("bot") or {}).get("workspace_name") or me.get("name") or "Notion"
         return await integrations.save_integration(p, provider, str(name)[:120], creds, {"name": str(name)[:120]})
-    creds |= {"site": _site(site), "email": email.strip()}
+    creds |= {"site": site_host(site), "email": email.strip()}
     if "@" not in creds["email"]:
         raise KBError("Informe o e-mail da conta Atlassian.")
     async with Api(provider, creds) as api:
@@ -169,7 +98,7 @@ async def spaces(p: Principal, integration_id: str) -> list[dict]:
 # ---------------------------------------------------------------- listagem
 
 
-def _folder_name(name: str) -> str:
+def folder_name(name: str) -> str:
     return " ".join(name.replace("/", "-").split())[: folders.FOLDER_NAME_MAX].strip() or "Sem título"
 
 
@@ -181,7 +110,7 @@ def _folder_of(key: tuple[str, str] | None, tree: dict[tuple[str, str], tuple[st
         seen.add(key)
         name, key = tree[key]
         if name:
-            names.insert(0, _folder_name(name))
+            names.insert(0, folder_name(name))
     return names
 
 
@@ -286,7 +215,7 @@ async def _confluence_plan(api: Api, plan: Plan, space_ids: list[str]) -> None:
             page = Page(
                 id=pid,
                 title=" ".join(str(raw.get("title") or "").split())[:300] or "Sem título",
-                url=f"{api._http.base_url}/wiki{(raw.get('_links') or {}).get('webui') or f'/pages/{pid}'}",
+                url=f"{api.base_url}/wiki{(raw.get('_links') or {}).get('webui') or f'/pages/{pid}'}",
                 edited=str((raw.get("version") or {}).get("number") or ""),
                 parent=parent,
             )
@@ -308,7 +237,9 @@ async def _confluence_plan(api: Api, plan: Plan, space_ids: list[str]) -> None:
     plan.links = {page.title: page.title for page in unique} | {f"id:{page.id}": page.title for page in unique}
 
 
-async def plan_import(p: Principal, integration_id: str, collection: str, space_ids: list[str]) -> Plan:
+async def plan_import(
+    p: Principal, integration_id: str, collection: str, space_ids: list[str], links: list[str] | None = None
+) -> Plan:
     """Lista as páginas e as pastas. O conteúdo é buscado depois, página a página."""
     p.require("write")
     p.require_collection(collection)
@@ -318,7 +249,10 @@ async def plan_import(p: Principal, integration_id: str, collection: str, space_
     plan = Plan(provider, iid, collection)
     try:
         async with api:
-            await (_notion_plan(api, plan) if provider == "notion" else _confluence_plan(api, plan, space_ids))
+            if provider in file_sources.PROVIDERS:
+                plan.pages = await file_sources.list_pages(api, links or [])
+            else:
+                await (_notion_plan(api, plan) if provider == "notion" else _confluence_plan(api, plan, space_ids))
     except KBError as e:
         await integrations.mark(iid, str(e))
         raise
@@ -327,11 +261,15 @@ async def plan_import(p: Principal, integration_id: str, collection: str, space_
             "Nenhuma página encontrada. No Notion, dê acesso às páginas na conexão (Content access)."
             if provider == "notion"
             else "Nenhuma página encontrada nos espaços escolhidos."
+            if provider == "confluence"
+            else "Nenhum arquivo com texto encontrado nesses endereços."
         )
     await integrations.mark(iid, None)
     # a escolha volta marcada da próxima vez
     await pool().execute(
-        "UPDATE integrations SET settings = $2 WHERE id = $1", iid, {"collection": collection, "spaces": space_ids}
+        "UPDATE integrations SET settings = $2 WHERE id = $1",
+        iid,
+        {"collection": collection, "spaces": space_ids, "links": links or []},
     )
     return plan
 
@@ -397,7 +335,7 @@ async def _notion_body(api: Api, plan: Plan, page: Page) -> str:
 async def _confluence_body(api: Api, plan: Plan, page: Page) -> str:
     def link(target: str, label: str) -> str | None:
         # link interno traz o título; endereço colado no texto traz o id da página
-        pasted = re.match(re.escape(str(api._http.base_url)) + r"/wiki/spaces/[^/]+/pages/(\d+)", target)
+        pasted = re.match(re.escape(api.base_url) + r"/wiki/spaces/[^/]+/pages/(\d+)", target)
         title = plan.links.get(f"id:{pasted[1]}" if pasted else " ".join(target.split()))
         return page_convert.wikilink(title, label) if title else None
 
@@ -408,6 +346,7 @@ async def _confluence_body(api: Api, plan: Plan, page: Page) -> str:
 
 async def import_page(p: Principal, plan: Plan, page: Page) -> bool:
     """Grava uma página. False: nada a fazer (igual à última importação, vazia ou arquivada aqui)."""
+    p = bulk_writer(p, plan.provider)
     external_id = f"{plan.provider}:{page.id}"
     current = await pool().fetchrow(
         "SELECT d.id, d.status, d.content_hash, d.metadata FROM documents d "
@@ -423,7 +362,10 @@ async def import_page(p: Principal, plan: Plan, page: Page) -> bool:
         raise KBError("Mudou nos dois lados: mantive a nota como está aqui.")
     _, _, api = await _open(str(plan.integration_id))
     async with api:
-        body = await (_notion_body if plan.provider == "notion" else _confluence_body)(api, plan, page)
+        if plan.provider in file_sources.PROVIDERS:
+            body = await file_sources.read_page(api, page)
+        else:
+            body = await (_notion_body if plan.provider == "notion" else _confluence_body)(api, plan, page)
     body = normalize(body)
     if not body:
         return False

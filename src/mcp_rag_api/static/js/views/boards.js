@@ -666,6 +666,12 @@ const KIND_ICON = { card: "square-kanban", claim: "lock-open", item: "list-check
 const SHOWN_CHANGES = new Set(["title", "column", "due_date", "labels", "assignee", "blocked", "branch", "worktree", "mr_url", "ci_status", "repo", "name", "role", "folder_path", "item", "claimed_by"]);
 const agentNames = new Map(); // slug → nome (carregado ao abrir o cartão)
 
+const providerName = (prov) => ({ github: "GitHub", gitlab: "GitLab", clickup: "ClickUp" })[prov] || prov.charAt(0).toUpperCase() + prov.slice(1);
+const providerLogo = (prov) =>
+  prov === "trello"
+    ? `<span class="int-logo trello sm" aria-hidden="true"><span></span><span></span></span>`
+    : `<span class="int-logo brand sm" aria-hidden="true"><img src="static/logos/${escHtml(prov)}.svg" alt="" /></span>`;
+
 // quem fez, legível: agente pelo nome com o avatar dele, pessoa pelo usuário, integração pelo logo
 function actorView(actor) {
   if (!actor || actor === "system") return { name: t("boards.system"), ava: `<span class="avatar xs sys">${icon("clock", 11)}</span>` };
@@ -675,8 +681,7 @@ function actorView(actor) {
   }
   if (actor.startsWith("integration:")) {
     const prov = actor.slice(12);
-    const name = { github: "GitHub", gitlab: "GitLab" }[prov] || prov.charAt(0).toUpperCase() + prov.slice(1);
-    return { name, ava: prov === "trello" ? `<span class="int-logo trello sm" aria-hidden="true"><span></span><span></span></span>` : `<span class="avatar xs">${escHtml(name[0])}</span>` };
+    return { name: providerName(prov), ava: providerLogo(prov) };
   }
   const name = actor.replace(/^(dash|key):/, "");
   return { name, ava: `<span class="avatar xs">${escHtml(name.slice(0, 1).toUpperCase())}</span>` };
@@ -1075,7 +1080,7 @@ function paintIntegration() {
   }
   const state = it.last_error ? "error" : it.mode === "mirror" ? (it.pending ? "pending" : "ok") : "import";
   const label = { error: t("boards.trello.error"), pending: t("boards.trello.pending", { count: it.pending }), ok: t("boards.trello.synced", { when: fmtAgo(it.last_sync_at) }), import: t("boards.trello.imported") }[state];
-  box.innerHTML = `<button class="int-chip ${state}" id="int-chip" title="${escHtml(it.last_error || "")}"><span class="int-logo trello sm" aria-hidden="true"><span></span><span></span></span><span>Trello · ${escHtml(label)}</span></button>`;
+  box.innerHTML = `<button class="int-chip ${state}" id="int-chip" title="${escHtml(it.last_error || "")}">${providerLogo(it.provider)}<span>${escHtml(providerName(it.provider))} · ${escHtml(label)}</span></button>`;
   document.getElementById("int-chip").addEventListener("click", (e) => integrationMenu(e.currentTarget, it));
 }
 
@@ -1085,9 +1090,9 @@ function integrationMenu(anchor, it) {
   menu.className = "kb-menu";
   menu.innerHTML = `
     ${it.last_error ? `<div class="form-error">${escHtml(it.last_error)}</div>` : ""}
-    ${it.external_url ? `<a class="btn sm ghost" href="${escHtml(it.external_url)}" target="_blank" rel="noopener noreferrer">${icon("external-link", 14)}<span>${t("boards.trello.open")}</span></a>` : ""}
+    ${it.external_url ? `<a class="btn sm ghost" href="${escHtml(it.external_url)}" target="_blank" rel="noopener noreferrer">${icon("external-link", 14)}<span>${t("integrations.out.open", { name: providerName(it.provider) })}</span></a>` : ""}
     ${canEdit() && it.mode === "mirror" ? `<button class="btn sm ghost" data-act="sync">${icon("refresh-cw", 14)}<span>${t("boards.trello.syncNow")}</span></button>` : ""}
-    ${canEdit() && it.mode !== "mirror" ? `<button class="btn sm ghost" data-act="mirror">${icon("refresh-cw", 14)}<span>${t("boards.trello.mirror")}</span></button>` : ""}
+    ${canEdit() && it.provider === "trello" && it.mode !== "mirror" ? `<button class="btn sm ghost" data-act="mirror">${icon("refresh-cw", 14)}<span>${t("boards.trello.mirror")}</span></button>` : ""}
     ${canEdit() && it.mode === "mirror" ? `<button class="btn sm ghost danger-text" data-act="stop">${icon("ban", 14)}<span>${t("boards.trello.stop")}</span></button>` : ""}`;
   document.body.appendChild(menu);
   loadIcons(menu);

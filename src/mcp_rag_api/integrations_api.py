@@ -1,5 +1,6 @@
-"""Rotas públicas das integrações: Trello, GitHub e GitLab chamam o webhook sem a nossa chave.
+"""Rotas públicas das integrações: Trello, GitHub, GitLab e Sentry chamam o webhook sem a nossa chave.
 
+Agenda: o segredo é o próprio endereço (core/calendar_feed.py). Sentry: assinatura (core/sentry_events.py).
 GitHub e GitLab: segredo gerado ao conectar (core/git_events.py).
 Trello (plan-web-37d): a autenticidade vem da assinatura (X-Trello-Webhook = HMAC-SHA1 do corpo + URL com o
 segredo da conta conectada). HEAD responde 200: é como o Trello confere a URL ao registrar o webhook.
@@ -10,7 +11,7 @@ import logging
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
-from .core import git_events, trello
+from .core import calendar_feed, git_events, sentry_events, trello
 from .security import KBError, NotFound, PermissionDenied
 
 logger = logging.getLogger(__name__)
@@ -39,13 +40,25 @@ async def trello_webhook(board_id: str, request: Request) -> Response:
     return Response(status_code=200)
 
 
-async def _git_webhook(provider: str, request: Request) -> Response:
+@router.get("/calendar/{token}.ics")
+async def calendar_ics(token: str) -> Response:
+    try:
+        text = await calendar_feed.feed(token)
+    except (NotFound, KBError):
+        return Response(status_code=404)
+    headers = {"Cache-Control": "private, no-store", "X-Robots-Tag": "noindex"}
+    return Response(text, media_type="text/calendar; charset=utf-8", headers=headers)
+
+
+async def _webhook(provider: str, request: Request) -> Response:
     body = bytearray()
     async for chunk in request.stream():  # sem chave: não lê além do limite
         body += chunk
         if len(body) > MAX_GIT_BODY:
             return Response(status_code=413)
     try:
+        if provider == "sentry":
+            return JSONResponse(await sentry_events.handle(bytes(body), request.headers))
         return JSONResponse(await git_events.handle(provider, bytes(body), request.headers))
     except NotFound:
         return Response(status_code=404)
@@ -59,9 +72,14 @@ async def _git_webhook(provider: str, request: Request) -> Response:
 
 @router.post("/github/webhook")
 async def github_webhook(request: Request) -> Response:
-    return await _git_webhook("github", request)
+    return await _webhook("github", request)
 
 
 @router.post("/gitlab/webhook")
 async def gitlab_webhook(request: Request) -> Response:
-    return await _git_webhook("gitlab", request)
+    return await _webhook("gitlab", request)
+
+
+@router.post("/sentry/webhook")
+async def sentry_webhook(request: Request) -> Response:
+    return await _webhook("sentry", request)

@@ -1,8 +1,9 @@
-"""Página do Notion ou do Confluence → Markdown das notas. Puro, sem rede nem banco.
+"""Página do Notion ou do Confluence e tarefa do Jira → Markdown. Puro, sem rede nem banco.
 
-As duas fontes viram a mesma árvore de elementos e passam pelo mesmo conversor:
+As fontes viram a mesma árvore de elementos e passam pelo mesmo conversor:
 - Notion: o Markdown deles (v2) já vem quase pronto, com etiquetas (<callout>, <page>, <mention>…);
-- Confluence: o formato "storage" (XHTML com <ac:…> e <ri:…>).
+- Confluence: o formato "storage" (XHTML com <ac:…> e <ri:…>);
+- Jira: o documento da Atlassian em JSON (ADF).
 
 Link para outra página importada vira [[Título]]. Arquivo e imagem guardados lá ficam só como referência: o
 endereço deles expira (Notion) ou pede login (Confluence).
@@ -13,7 +14,9 @@ import re
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from html.parser import HTMLParser
+from typing import Any
 from urllib.parse import urlsplit
 
 from ..security import KBError
@@ -387,3 +390,62 @@ def confluence_to_markdown(storage: str, link: Linker) -> str:
     except ET.ParseError as e:
         raise KBError("O conteúdo da página veio num formato inesperado.") from e
     return _tidy(_Converter(link, collapse=True).children(_from_xml(root), 0))
+
+
+# ---------------------------------------------------------------- Jira (ADF)
+
+_ADF = {
+    "bulletList": "ul",
+    "orderedList": "ol",
+    "listItem": "li",
+    "blockquote": "quote",
+    "panel": "quote",
+    "codeBlock": "pre",
+    "rule": "hr",
+    "hardBreak": "br",
+    "table": "table",
+    "tableRow": "tr",
+    "tableHeader": "th",
+    "tableCell": "td",
+    "paragraph": "p",
+}
+_ADF_MARKS = {"strong": "b", "em": "i", "strike": "s", "code": "code"}
+
+
+def _from_adf(raw: Any, depth: int = 0) -> Node:
+    if depth > MAX_DEPTH:
+        raise KBError("Texto com aninhamento demais para converter.")
+    raw = raw if isinstance(raw, dict) else {}
+    kind, attrs = str(raw.get("type") or ""), raw.get("attrs") or {}
+    if kind == "text":
+        node = Node("span", children=[str(raw.get("text") or "")])
+        marks = raw.get("marks") or []
+        for mark in sorted(marks, key=lambda m: m.get("type") == "link"):  # o link fica por fora
+            if mark.get("type") == "link":
+                node = Node("a", {"href": str((mark.get("attrs") or {}).get("href") or "")}, [node])
+            elif mark.get("type") in _ADF_MARKS:
+                node = Node(_ADF_MARKS[mark["type"]], children=[node])
+        return node
+    if kind in ("mention", "emoji", "status"):
+        return Node("span", children=[str(attrs.get("text") or attrs.get("shortName") or "")])
+    if kind == "date":
+        stamp = str(attrs.get("timestamp") or "")
+        day = datetime.fromtimestamp(int(stamp) / 1000, UTC).date().isoformat() if stamp.isdigit() else ""
+        return Node("span", children=[day])
+    if kind in ("inlineCard", "blockCard", "embedCard"):
+        return Node("a", {"href": str(attrs.get("url") or "")})
+    if kind in ("media", "mediaInline"):
+        return Node("image" if attrs.get("type") != "file" else "file", children=[str(attrs.get("alt") or "")])
+    children: list[Node | str] = [_from_adf(c, depth + 1) for c in raw.get("content") or []]
+    if kind == "heading":
+        return Node(f"h{min(6, max(1, int(attrs.get('level') or 1)))}", children=children)
+    if kind == "taskItem":
+        return Node("todo", {"checked": "true" if attrs.get("state") == "DONE" else "false"}, children)
+    if kind in ("expand", "nestedExpand"):
+        title = Node("p", children=[Node("b", children=[str(attrs.get("title") or "")])])
+        return Node("div", children=[title, *children])
+    return Node(_ADF.get(kind, "div"), children=children)
+
+
+def adf_to_markdown(document: Any) -> str:
+    return _tidy(_Converter(lambda url, label: None, collapse=True).children(_from_adf(document), 0))

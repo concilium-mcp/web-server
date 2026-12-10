@@ -22,7 +22,7 @@ from .documents import parse_uuid
 
 ENC_PREFIX = "enc:v1:"
 # os que enviam avisos (core/outgoing.py) e os que recebem eventos de código (core/git_events.py) entram pelo
-# mesmo cadastro; a lista é a do CHECK da migração 017
+# mesmo cadastro; a lista é a do CHECK da migração 021
 PROVIDERS = (
     "trello",
     "notion",
@@ -37,6 +37,17 @@ PROVIDERS = (
     "github",
     "gitlab",
     "confluence",
+    "linear",
+    "jira",
+    "asana",
+    "clickup",
+    "google-drive",
+    "onedrive",
+    "dropbox",
+    "figma",
+    "email",
+    "google-calendar",
+    "sentry",
 )
 
 

@@ -2,7 +2,7 @@
 
 import pytest
 
-from mcp_rag_api.core.page_convert import confluence_to_markdown, notion_to_markdown, wikilink
+from mcp_rag_api.core.page_convert import adf_to_markdown, confluence_to_markdown, notion_to_markdown, wikilink
 from mcp_rag_api.security import KBError
 
 ID = "a" * 32
@@ -112,3 +112,30 @@ def test_confluence_rejects_broken_and_hostile():
             _conf(bad)
     with pytest.raises(KBError):
         _notion("<quote>" * 5000)
+
+
+def test_jira_document():
+    def text(value, *marks):
+        return {"type": "text", "text": value, "marks": [{"type": m} if isinstance(m, str) else m for m in marks]}
+
+    def block(kind, *content, **attrs):
+        return {"type": kind, "content": list(content), "attrs": attrs}
+
+    link = {"type": "link", "attrs": {"href": "https://exemplo.com"}}
+    item = block("listItem", block("paragraph", text("um")), block("bulletList", block("listItem", text("dois"))))
+    document = block(
+        "doc",
+        block("heading", text("Título"), level=2),
+        block("paragraph", text("a "), text("b", link, "strong"), block("mention", text="@Ana"), {"type": "hardBreak"}),
+        block("orderedList", item),
+        block("taskList", block("taskItem", text("x"), state="DONE")),
+        block("codeBlock", text("if a < b:\n    pass")),
+        block("panel", block("paragraph", text("nota")), panelType="info"),
+        block("table", block("tableRow", block("tableHeader", text("H")), block("tableCell", text("1|2")))),
+        block("date", timestamp="1767225600000"),
+    )
+    assert adf_to_markdown(document) == (
+        "## Título\n\na [**b**](https://exemplo.com)@Ana\n\n1. um\n   - dois\n\n- [x] x\n\n"
+        "```\nif a < b:\n    pass\n```\n\n> nota\n\n| H | 1\\|2 |\n| --- | --- |\n\n2026-01-01"
+    )
+    assert adf_to_markdown(None) == ""

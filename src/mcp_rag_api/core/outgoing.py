@@ -1,7 +1,7 @@
 """Avisos de saída: quando um cartão ou nota muda, avisa um webhook ou um canal de conversa.
 
 Webhook (e n8n, Make, Zapier, que recebem o mesmo formato): um POST JSON por aviso, assinado com
-HMAC-SHA256 no header X-Concilium-Signature. Slack, Discord, Teams e Telegram: uma mensagem de texto, com
+HMAC-SHA256 no header X-Concilium-Signature. Slack, Discord, Teams, Telegram e e-mail: uma mensagem de texto, com
 os avisos acumulados juntos (importar 200 notas não vira 200 mensagens).
 
 Sai só título, nomes (quadro, coluna, pasta) e quem mudou; nunca o conteúdo da nota ou do cartão. A URL do
@@ -28,14 +28,14 @@ import httpx
 from ..config import get_settings
 from ..db import audit, pool
 from ..security import KBError, Principal
-from . import integrations
+from . import integrations, mailer
 from .documents import parse_uuid
 
 logger = logging.getLogger(__name__)
 
 EVENTS = ("card.created", "card.moved", "card.review", "card.done", "card.blocked", "note.created", "note.updated")
 WEBHOOK_PROVIDERS = ("webhook", "n8n", "make", "zapier")
-CHAT_PROVIDERS = ("slack", "discord", "teams", "telegram")
+CHAT_PROVIDERS = ("slack", "discord", "teams", "telegram", "email")
 PROVIDERS = WEBHOOK_PROVIDERS + CHAT_PROVIDERS
 NAMES = {
     "webhook": "Webhook",
@@ -46,6 +46,7 @@ NAMES = {
     "discord": "Discord",
     "teams": "Microsoft Teams",
     "telegram": "Telegram",
+    "email": "E-mail",
 }
 # host de cada serviço: evita colar a URL no cartão errado (".x" = qualquer subdomínio de x)
 HOSTS = {
@@ -208,6 +209,11 @@ def signature(secret: str, body: bytes) -> str:
 
 async def _send(provider: str, creds: dict[str, Any], rows: list[dict[str, Any]]) -> None:
     """Um envio: o aviso (webhook, rows tem um só) ou a mensagem com os acumulados (canais)."""
+    if provider == "email":
+        ip = await _public_ip(creds["host"], creds["port"])
+        subject = _line(rows[0]) if len(rows) == 1 else f"Concilium: {len(rows)} avisos"
+        await mailer.send(creds, ip, subject, _message(rows))
+        return
     if provider in CHAT_PROVIDERS:
         url = creds.get("url") or f"https://api.telegram.org/bot{creds['token']}/sendMessage"
         await _post(url, json.dumps(_chat_body(provider, _message(rows), creds)).encode())
@@ -267,6 +273,12 @@ async def connect(
     url: str = "",
     token: str = "",
     chat_id: str = "",
+    host: str = "",
+    port: int = 587,
+    user: str = "",
+    password: str = "",
+    sender: str = "",
+    to: str = "",
 ) -> dict:
     """Manda um aviso de teste e, se o destino aceitar, grava cifrado. No webhook, devolve o segredo da
     assinatura uma única vez."""
@@ -283,6 +295,9 @@ async def connect(
             raise KBError("O chat precisa ser um número (ex.: -1001234567890) ou @nome do canal.")
         creds: dict[str, Any] = {"token": token, "chat_id": chat_id}
         account = {"name": chat_id}
+    elif provider == "email":
+        creds = mailer.check(host, port, user, password, sender, to)
+        account = {"name": ", ".join(creds["to"])}
     else:
         url = url.strip()
         account = {"name": _check_url(provider, url)}
@@ -343,11 +358,16 @@ def _card_event(kind: str, changes: dict[str, Any] | None, role: str | None) -> 
     return None
 
 
+BULK_ACTORS = ("integration:linear", "integration:jira", "integration:asana", "integration:clickup")
+
+
 async def enqueue_card(
     conn: asyncpg.Connection, card_id: uuid.UUID | None, actor: str, kind: str, changes: dict[str, Any] | None
 ) -> None:
     """Chamado em todo evento de quadro, na mesma transação. (As notas entram por trigger, migração 015.)"""
     changed = changes or {}
+    if actor in BULK_ACTORS:  # importação em lote não avisa cartão por cartão
+        return
     if card_id is None or not (kind == "card.create" or "column" in changed or "blocked" in changed):
         return
     card = await conn.fetchrow(
