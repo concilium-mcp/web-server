@@ -1,3 +1,5 @@
+import os
+import secrets
 import shutil
 from functools import lru_cache
 from importlib.resources import files
@@ -31,13 +33,16 @@ class Settings(BaseSettings):
     # None = usar as migrações embutidas no pacote; MIGRATIONS_DIR sobrescreve (deploys antigos).
     migrations_dir: Path | None = None
 
-    embedding_provider: Literal["voyage", "openai", "huggingface", "local", "fake"] = "voyage"
+    embedding_provider: Literal["voyage", "openai", "huggingface", "tei", "local", "fake"] = "voyage"
     embedding_model: str = ""
     voyage_api_key: str = ""
     openai_api_key: str = ""
     hf_api_key: str = ""
     # huggingface: URL do endpoint feature-extraction (vazio = derivada do EMBEDDING_MODEL)
+    # tei: endereço do servidor próprio (text-embeddings-inference), ex.: http://embeddings
     embedding_api_url: str = ""
+    # tei: chave do servidor próprio (o API_KEY dele); vazia = servidor sem chave (rede interna)
+    embedding_api_key: str = ""
     # huggingface: reserva usada quando EMBEDDING_API_URL (um servidor próprio) falha; exige a chave dela
     embedding_fallback_url: str = ""
     embedding_fallback_key: str = ""
@@ -122,6 +127,11 @@ class Settings(BaseSettings):
     # esquemas de app nativo aceitos como redirect_uri (ex.: cursor://anysphere.cursor-mcp/oauth/callback)
     oauth_redirect_schemes: str = "cursor,vscode,vscode-insiders"
 
+    # Diretório gravável e persistente (volume) do servidor (plan-web-43). Com ele, as chaves de cifra
+    # vazias (INTEGRATIONS_ENCRYPTION_KEY, DASH_TOTP_ENCRYPTION_KEY) são geradas no primeiro start e
+    # guardadas aqui. Sem ele, nada é gerado: chave do 2FA em disco efêmero trancaria todos no redeploy.
+    concilium_data_dir: Path | None = None
+
     kb_log_level: str = "INFO"
     # tempo de vida das sessões da dashboard, em horas (padrão: 7 dias)
     dash_session_ttl_hours: int = Field(default=168, gt=0)
@@ -172,27 +182,103 @@ def oauth_issue() -> str | None:
     return f"PUBLIC_URL={s.public_url} não é https: OAuth do MCP desligado"
 
 
-@lru_cache
-def get_settings() -> Settings:
+# Valores salvos pela dashboard (tabela app_settings, plan-web-43): valem sobre o .env.
+# core/app_settings.py carrega no boot e troca aqui ao salvar; o .env continua sendo o padrão.
+OVERRIDABLE = (
+    "embedding_provider",
+    "embedding_model",
+    "voyage_api_key",
+    "openai_api_key",
+    "hf_api_key",
+    "embedding_api_url",
+    "embedding_api_key",
+)
+_overrides: dict[str, str] = {}
+
+# chaves de cifra que o servidor gera sozinho quando há CONCILIUM_DATA_DIR: campo → arquivo
+GENERATED_SECRETS = {
+    "integrations_encryption_key": "integrations.key",
+    "dash_totp_encryption_key": "totp.key",
+}
+
+
+def set_overrides(values: dict[str, str]) -> None:
+    """Troca os valores vindos do banco e invalida o cache das configurações."""
+    unknown = set(values) - set(OVERRIDABLE)
+    if unknown:
+        raise ValueError(f"configuração não editável pela tela: {sorted(unknown)}")
+    _overrides.clear()
+    _overrides.update(values)
+    get_settings.cache_clear()
+
+
+def overrides() -> dict[str, str]:
+    return dict(_overrides)
+
+
+def env_settings() -> Settings:
+    """Configuração só do ambiente/.env, sem o que foi salvo pela tela."""
     return Settings()
 
 
-def check_config() -> list[str]:
-    """Validações de boot: falha rápido se faltar a chave do provedor de embeddings e
-    devolve os avisos (PUBLIC_URL padrão, auth desligada) para o lifespan logar.
+def _read_or_create_secret(path: Path) -> str:
+    """Lê a chave do arquivo ou cria uma nova (0600). O_EXCL: dois processos subindo juntos ficam com a mesma."""
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        return path.read_text(encoding="utf-8").strip()
+    value = secrets.token_urlsafe(48)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(value + "\n")
+    return value
 
-    Antes desta checagem a chave só era exigida na primeira chamada de embed (erro 500
-    em requisição); agora o servidor não sobe com configuração incompleta.
+
+def _generated_secrets(s: Settings) -> dict[str, str]:
+    if s.concilium_data_dir is None:
+        return {}
+    s.concilium_data_dir.mkdir(parents=True, exist_ok=True)
+    return {
+        field: _read_or_create_secret(s.concilium_data_dir / name)
+        for field, name in GENERATED_SECRETS.items()
+        if not getattr(s, field)
+    }
+
+
+@lru_cache
+def get_settings() -> Settings:
+    base = Settings()
+    update: dict[str, str] = {**_generated_secrets(base), **_overrides}
+    return base.model_copy(update=update) if update else base
+
+
+# provedor → (variável do .env, campo com a chave)
+PROVIDER_KEYS = {
+    "voyage": ("VOYAGE_API_KEY", "voyage_api_key"),
+    "openai": ("OPENAI_API_KEY", "openai_api_key"),
+    "huggingface": ("HF_API_KEY", "hf_api_key"),
+}
+
+
+def embeddings_issue(s: Settings | None = None) -> str | None:
+    """Por que os embeddings não funcionam (None = configurados). Sem eles o servidor sobe, mas gravar
+    e buscar respondem 503 até um admin escolher o provedor (assistente /setup ou Configurações)."""
+    s = s or get_settings()
+    if s.embedding_provider == "tei" and not s.embedding_api_url:
+        return "EMBEDDING_PROVIDER=tei sem EMBEDDING_API_URL"
+    env_name, field = PROVIDER_KEYS.get(s.embedding_provider, ("", ""))
+    if field and not getattr(s, field):
+        return f"EMBEDDING_PROVIDER={s.embedding_provider} sem {env_name}"
+    return None
+
+
+def check_config() -> list[str]:
+    """Validações de boot: falha rápido com configuração inválida e devolve os avisos (PUBLIC_URL
+    padrão, auth desligada, embeddings sem chave) para o lifespan logar.
+
+    A falta da chave do provedor de embeddings não derruba mais o boot (plan-web-43): o servidor
+    sobe para o admin configurar pela tela, e o que precisa de vetor responde 503 até lá.
     """
     s = get_settings()
-    required_key = {
-        "voyage": ("VOYAGE_API_KEY", s.voyage_api_key),
-        "openai": ("OPENAI_API_KEY", s.openai_api_key),
-        "huggingface": ("HF_API_KEY", s.hf_api_key),
-    }
-    env_name, key = required_key.get(s.embedding_provider, ("", ""))
-    if env_name and not key:
-        raise RuntimeError(f"EMBEDDING_PROVIDER={s.embedding_provider} exige {env_name}: defina a variável no .env")
     if s.embedding_fallback_url and not s.embedding_fallback_key:
         raise RuntimeError("EMBEDDING_FALLBACK_URL exige EMBEDDING_FALLBACK_KEY: defina a variável no .env")
     if s.ocr_provider == "openai" and not (s.ocr_api_key or s.openai_api_key):
@@ -213,6 +299,12 @@ def check_config() -> list[str]:
             "DASH_TOTP_ENCRYPTION_KEY curta demais: use ao menos 32 caracteres (openssl rand -base64 32)"
         )
     warnings: list[str] = []
+    if issue := embeddings_issue(s):
+        # antes recusava subir; agora sobe e o admin escolhe o provedor pela tela (plan-web-43)
+        warnings.append(
+            f"Embeddings não configurados ({issue}): gravar e buscar respondem 503 até um admin "
+            "escolher o provedor em /setup ou em Configurações"
+        )
     if public and urlparse(s.database_url).password in WEAK_DB_PASSWORDS:
         warnings.append("DATABASE_URL usa uma senha de exemplo (ex.: 'password') — troque a senha do banco")
     if s.public_url == "http://localhost:8000":

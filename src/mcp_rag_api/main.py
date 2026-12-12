@@ -16,11 +16,11 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from . import db
 from .api import router
 from .auth_guard import AUTH_DISABLED_BANNER, AUTH_DISABLED_HEADER, AuthDisabledGuard
-from .config import EMBEDDING_DIM, check_config, get_settings, oauth_issue
-from .core import graph, outgoing, trello
+from .config import EMBEDDING_DIM, check_config, embeddings_issue, get_settings, oauth_issue
+from .core import first_run, graph, outgoing, trello
 from .core.cleanup import cleanup_all
 from .core.dash_auth import DashUser
-from .core.embeddings import close_embedder, get_embedder
+from .core.embeddings import EmbeddingsNotConfigured, close_embedder, get_embedder
 from .dashboard_api import auth_router, current_user
 from .dashboard_api import router as dashboard_router
 from .dashboard_boards import router as boards_dash_router
@@ -29,6 +29,7 @@ from .logging_config import get_logger, setup_logging
 from .mcp_server import mcp
 from .oauth_api import consent_router, grants_router, protocol_routes
 from .security import KBError, NotFound, PermissionDenied, VersionConflict, bearer_token, resolve_bearer
+from .setup_api import settings_router, setup_router
 
 logger = get_logger()
 
@@ -94,11 +95,14 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     _log_boot_summary()
     for warning in check_config():
         logger.warning("%s", warning)
-    if get_settings().embedding_provider == "local":
-        # Pré-carrega o modelo (~2 GB) fora do caminho das requisições.
-        await get_embedder().warmup()
     try:
         async with db.lifespan(), mcp.session_manager.run():
+            # depois do db.lifespan: o provedor salvo pela tela (app_settings) já vale aqui
+            if get_settings().embedding_provider == "local" and embeddings_issue() is None:
+                # Pré-carrega o modelo (~2 GB) fora do caminho das requisições.
+                await get_embedder().warmup()
+            # sem nenhum usuário: imprime o endereço do assistente /setup com o código de instalação
+            await first_run.announce()
             # layout do grafo em segundo plano (plan-web-26): pronto antes de alguém abrir o grafo
             warm = asyncio.create_task(graph.warm_layout())
             cleanup = asyncio.create_task(_periodic_cleanup())
@@ -130,6 +134,8 @@ app.include_router(auth_router)
 app.include_router(dashboard_router)
 app.include_router(boards_dash_router)
 app.include_router(integrations_router)
+app.include_router(setup_router)
+app.include_router(settings_router)
 
 # OAuth do MCP (plan-web-17): o cliente descobre pelo 401 do /mcp (resource_metadata) e conecta pela
 # tela "Autorizar". Decidido no import: PUBLIC_URL precisa ser https (ou localhost) — ver oauth_issue().
@@ -210,6 +216,12 @@ async def security_headers(request: Request, call_next: Callable[[Request], Awai
 async def kb_error_handler(_request: Request, exc: KBError) -> JSONResponse:
     status = 404 if isinstance(exc, NotFound) else 403 if isinstance(exc, PermissionDenied) else 400
     return JSONResponse(status_code=status, content={"detail": str(exc)})
+
+
+@app.exception_handler(EmbeddingsNotConfigured)
+async def embeddings_missing_handler(_request: Request, exc: EmbeddingsNotConfigured) -> JSONResponse:
+    # servidor de pé, mas sem provedor de embeddings: indisponível até um admin configurar (plan-web-43)
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
 @app.exception_handler(VersionConflict)

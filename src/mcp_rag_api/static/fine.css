@@ -4245,3 +4245,607 @@ html[data-theme="light"] .int-drawer {
     word-break: break-word;
   }
 }
+
+/* ---------------------------------------------------------------- instalação fácil (plan-web-43):
+   assistente /setup, formulário de embeddings (reaproveitado em Configurações) e tela Configurações */
+
+.setup-card {
+  width: min(600px, 100%);
+  gap: 0;
+  padding: 28px 32px 32px;
+}
+
+/* tudo alinhado à esquerda num eixo só (a tela de consentimento centraliza o título) */
+.setup-card .brand {
+  padding: 0;
+}
+
+.setup-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 22px 0 26px;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-steps li {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.setup-step-bar {
+  height: 3px;
+  border-radius: 999px;
+  background: var(--hair-strong);
+}
+
+.setup-steps li.done .setup-step-bar,
+.setup-steps li.active .setup-step-bar {
+  background: var(--accent);
+}
+
+.setup-step-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.setup-steps li.active .setup-step-label {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.setup-steps li.done .setup-step-label {
+  color: var(--accent);
+}
+
+.setup-step-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.setup-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.setup-body .consent-title {
+  margin: 0;
+  text-align: left;
+  font-size: 19px;
+}
+
+.login-card .setup-body > .muted {
+  margin: -6px 0 4px;
+  line-height: 1.5;
+}
+
+.setup-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.setup-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.setup-field .form-label {
+  margin: 0;
+}
+
+.setup-field .input {
+  margin: 0;
+}
+
+.setup-field .input.invalid {
+  border-color: var(--danger);
+}
+
+.setup-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.setup-form .form-error {
+  margin: 0;
+}
+
+.login-card .setup-submit.btn.primary {
+  margin-top: 4px;
+}
+
+.setup-body > .btn.primary {
+  justify-content: center;
+}
+
+.login-card .emb-hint,
+.emb-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.setup-code {
+  display: flex;
+  margin: 0;
+  border-radius: var(--radius);
+}
+
+/* quebra nos espaços; só parte uma palavra (URL longa) se ela sozinha não couber */
+.setup-code code {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+#setup-key-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.setup-warn {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: rgba(var(--danger-rgb), 0.08);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.setup-warn code {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.emb-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* provedores em lista (um por linha): na grade de duas colunas o terceiro ficava sozinho */
+.emb-providers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* card de provedor: marca, nome (+ selo "Grátis"), descrição e o rádio à direita */
+.emb-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--hair-strong);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.emb-card:hover {
+  border-color: var(--text-dim);
+}
+
+.emb-card:has(input:checked) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-elevated));
+}
+
+.emb-card:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.emb-logo {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--hair-strong);
+}
+
+.emb-logo img {
+  width: 22px;
+  height: 22px;
+}
+
+.emb-logo.glyph {
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-elevated));
+  color: var(--accent);
+  box-shadow: none;
+}
+
+.emb-card-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.emb-card-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.emb-card-desc {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+
+.emb-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 14%, transparent);
+}
+
+/* rádio redondo à direita, no estilo da dash */
+.emb-card input[type="radio"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1.5px solid var(--hair-strong);
+  border-radius: 50%;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.emb-card input[type="radio"]:checked {
+  border: 5px solid var(--accent);
+}
+
+.settings-page .emb-providers {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.emb-tei {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.emb-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.emb-field .form-label,
+.emb-field .input {
+  margin: 0;
+}
+
+.emb-req {
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, #d29922 40%, transparent);
+  background: color-mix(in srgb, #d29922 8%, transparent);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.emb-req-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.emb-req-title [data-icon] {
+  display: inline-flex;
+  color: #d29922;
+}
+
+.emb-req ul {
+  margin: 0 0 6px;
+  padding-left: 18px;
+}
+
+.emb-req p {
+  margin: 0;
+}
+
+.emb-key-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.emb-key-row .form-label,
+.emb-key-row .input,
+.emb-model-body .form-label,
+.emb-model-body .input {
+  margin: 0;
+}
+
+.emb-hint a {
+  color: var(--accent);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.emb-hint a:hover {
+  text-decoration: underline;
+}
+
+.emb-model summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.emb-model summary::-webkit-details-marker {
+  display: none;
+}
+
+.emb-model summary:hover {
+  color: var(--text);
+}
+
+.emb-model [data-icon] {
+  display: inline-flex;
+  transition: transform 0.15s ease;
+}
+
+.emb-model[open] summary [data-icon] {
+  transform: rotate(90deg);
+}
+
+.emb-model-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+}
+
+.emb-ok {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--success);
+}
+
+.emb-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.login-card .emb-actions .btn.primary {
+  margin-top: 0;
+}
+
+.settings-page {
+  max-width: 720px;
+  gap: 28px;
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-section h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+}
+
+.settings-section > .muted {
+  margin: 0;
+  font-size: 13px;
+}
+
+.settings-current {
+  margin: 0;
+  font-size: 13px;
+}
+
+.settings-current.danger-text {
+  color: var(--danger);
+}
+
+/* Conectar uma IA (plan-web-43): grade de IAs e o passo a passo da escolhida (assistente e Conexões) */
+.ai-clients {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ai-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
+}
+
+.ai-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 6px 10px;
+  border: 1px solid var(--hair-strong);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.ai-tile:hover {
+  border-color: var(--text-dim);
+}
+
+.ai-tile[aria-selected="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-elevated));
+}
+
+.ai-tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ai-logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+
+.ai-logo img {
+  width: 20px;
+  height: 20px;
+}
+
+.ai-logo.glyph {
+  background: var(--soft, rgba(var(--fg-rgb), 0.06));
+  color: var(--text);
+}
+
+.ai-tile-name {
+  font-size: 12px;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.ai-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--hair-strong);
+  border-radius: var(--radius);
+}
+
+.ai-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.ai-panel-head .ai-logo {
+  width: 28px;
+  height: 28px;
+}
+
+.ai-auth {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--text-dim);
+  background: rgba(var(--fg-rgb), 0.06);
+}
+
+.ai-key {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.ai-panel .setup-hint,
+.ai-panel .setup-warn {
+  margin: 0;
+}
+
+.ai-panel .setup-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ai-panel .form-label {
+  margin: 0;
+}
+
+.ai-panel .setup-code code {
+  white-space: pre-wrap;
+}
+
+.connect-ai {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 28px;
+}
+
+.connect-ai .section-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.setup-warn [data-icon] {
+  display: inline-flex;
+  flex: none;
+  margin-top: 2px;
+  color: rgb(var(--danger-rgb));
+}
+
+/* JSON e config: rola de lado em vez de quebrar no meio de uma linha */
+.ai-panel .setup-code {
+  align-items: flex-start;
+}
+
+.ai-panel .setup-code.is-file code {
+  white-space: pre;
+  overflow-x: auto;
+  overflow-wrap: normal;
+}
+
+/* no cartão do assistente, 4 IAs por linha (16 = 4 linhas certinhas) */
+.setup-card .ai-grid {
+  grid-template-columns: repeat(4, 1fr);
+}

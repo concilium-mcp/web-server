@@ -14,6 +14,7 @@ from mcp_types import ListToolsResult
 from . import db
 from .config import get_settings
 from .core import agents, boards, brief, documents, folders, lean, links, memory, token_meter
+from .core.embeddings import EmbeddingsNotConfigured
 from .security import DEV_PRINCIPAL, KBError, PermissionDenied, Principal, bearer_token, resolve_bearer
 
 INSTRUCTIONS = """\
@@ -257,7 +258,7 @@ def _errors[**P, R](fn: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
         try:
             # sem chaves nulas e com floats curtos: o modelo lê menos tokens (plan-web-33)
             return lean.compact(await fn(*args, **kwargs))  # type: ignore[no-any-return]
-        except KBError as e:
+        except (KBError, EmbeddingsNotConfigured) as e:
             raise ToolError(str(e)) from e
 
     return wrapper

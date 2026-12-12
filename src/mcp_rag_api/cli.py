@@ -94,10 +94,13 @@ async def _cleanup() -> dict:
 
 
 async def _reindex() -> dict:
+    from .core import app_settings
     from .core.reindex import reindex_all
 
     await db.init_pool()
     try:
+        # o provedor salvo pela dashboard vale sobre o .env (plan-web-43)
+        await app_settings.load()
         return await reindex_all(progress=print)
     finally:
         await db.close_pool()

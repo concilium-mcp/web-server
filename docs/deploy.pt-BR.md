@@ -23,12 +23,23 @@ A imagem lê variáveis de ambiente. A lista completa, comentada, está no [`.en
 | Variável | O que é |
 |---|---|
 | `DATABASE_URL` | `postgresql://usuario:senha@host:5432/banco` (o Compose abaixo já preenche) |
-| `EMBEDDING_PROVIDER` | `voyage` (padrão), `openai` ou `huggingface`, com a chave dele: `VOYAGE_API_KEY`, `OPENAI_API_KEY` ou `HF_API_KEY` |
+| `EMBEDDING_PROVIDER` | opcional: `voyage` (padrão), `openai` ou `huggingface`, com a chave dele: `VOYAGE_API_KEY`, `OPENAI_API_KEY` ou `HF_API_KEY`. Também dá para escolher pelo navegador (`/setup`, ou Configurações depois); o que for salvo lá vale sobre a variável. Sem chave o servidor sobe mesmo assim, e gravar ou buscar respondem 503 até um admin escolher o provedor |
+| `CONCILIUM_DATA_DIR` | opcional: diretório gravável e persistente (volume). Com ele, `INTEGRATIONS_ENCRYPTION_KEY` e `DASH_TOTP_ENCRYPTION_KEY` são geradas no primeiro start e guardadas lá. O Compose abaixo aponta para `/data` |
 | `PUBLIC_URL` | o endereço público `https://`. O OAuth (conectores do Claude) e os comandos de conexão usam ele |
 | `DASH_TOTP_ENCRYPTION_KEY` | opcional: criptografa os segredos do 2FA no banco |
 | `OCR_PROVIDER` | opcional: OCR das páginas escaneadas de PDF. `tesseract` (padrão, já vem na imagem, português e inglês), `openai` (modelo de visão em qualquer API compatível com OpenAI, veja o `.env.example`) ou `none`. Rodando fora da imagem? Instale o `tesseract-ocr` |
 
-Escolheu o provedor de embeddings? Fique nele. Trocar de provedor ou modelo depois exige `mcp-rag-api reindex`, porque vetores de modelos diferentes não se comparam.
+Escolheu o provedor de embeddings? Fique nele. Trocar de provedor ou modelo depois exige reindexar (botão em **Configurações**, ou `mcp-rag-api reindex`), porque vetores de modelos diferentes não se comparam.
+
+## 0. Um comando
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/concilium-mcp/web-server/main/deploy/install.sh | sh
+```
+
+O script faz a seção 1 por você: cria `~/concilium` com o compose e um `.env` (senha do banco gerada e `PUBLIC_URL`; ele pergunta o seu domínio `https://` ou usa o IP do servidor), sobe tudo e mostra o link do `/setup` com o código de instalação. Opcionais: `CONCILIUM_DIR`, `CONCILIUM_URL` e `CONCILIUM_PORT`. Rodar de novo atualiza a imagem e mantém o `.env` e os dados.
+
+Embeddings de graça no mesmo servidor: `deploy/install-embeddings.sh` (precisa de 5 GB de RAM livres) liga o perfil `embeddings` do compose (`COMPOSE_PROFILES=embeddings` no `.env`); no Concilium, escolha **Seu servidor** com `http://embeddings`.
 
 ## 1. Docker Compose (qualquer servidor)
 
@@ -41,19 +52,14 @@ curl -fsSLO https://raw.githubusercontent.com/concilium-mcp/web-server/main/depl
 # .env ao lado do arquivo do compose
 cat > .env <<'EOF'
 POSTGRES_PASSWORD=change-me-to-something-long
-EMBEDDING_PROVIDER=voyage
-VOYAGE_API_KEY=your-key
 PUBLIC_URL=https://concilium.example.com
 EOF
 
 docker compose up -d
+docker compose logs api | grep setup
 ```
 
-Crie o primeiro usuário da dashboard e abra `http://localhost:8000/dashboard`:
-
-```bash
-docker compose exec api mcp-rag-api create-user --username you --role admin
-```
+Abra o endereço `/setup#token=...` que aparece no log: o assistente cria o admin, configura os embeddings e mostra como conectar o Claude. O código do link só existe enquanto não há nenhum usuário e muda a cada reinício. Prefere a CLI? `docker compose exec api mcp-rag-api create-user --username you --role admin` continua valendo.
 
 ## 2. Coolify
 

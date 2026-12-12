@@ -84,6 +84,10 @@ def pool() -> asyncpg.Pool:
 async def lifespan() -> AsyncIterator[None]:
     await run_migrations()
     await init_pool()
+    from .core import app_settings  # import tardio: core importa db
+
+    # configurações salvas pela dashboard valem sobre o .env (plan-web-43)
+    await app_settings.load()
     try:
         yield
     finally:

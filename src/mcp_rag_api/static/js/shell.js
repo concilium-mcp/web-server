@@ -76,6 +76,7 @@ function renderUserFooter() {
       ${item('data-goto="keys"', "key-round", t("menu.keys"))}
       ${item('data-goto="connections"', "plug", t("menu.connections"))}
       ${isAdmin ? item('data-goto="users"', "users", t("menu.users")) : ""}
+      ${isAdmin ? item('data-goto="settings"', "sliders-horizontal", t("menu.settings")) : ""}
       <div class="menu-sep"></div>
       ${item("data-theme-picker", "palette", t("menu.theme"), `<span class="muted menu-extra">${escHtml(themeLabel(themeById(currentThemeId())))}</span>`)}
       <div class="menu-item static lang-row">${icon("languages")}<span class="grow">${t("menu.language")}</span>

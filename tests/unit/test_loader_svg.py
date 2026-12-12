@@ -1,4 +1,4 @@
-"""Loader da marca: o SVG estático do boot (dashboard.html e oauth/consent.html) é o mesmo template de
+"""Loader da marca: o SVG estático do boot (dashboard.html, oauth/consent.html e setup/setup.html) é o mesmo template de
 static/js/loader.js — senão o boot e o loader do JS divergem em silêncio."""
 
 import re
@@ -15,7 +15,7 @@ def _template() -> str:
     return match.group(1)
 
 
-@pytest.mark.parametrize("page", ["dashboard.html", "oauth/consent.html"])
+@pytest.mark.parametrize("page", ["dashboard.html", "oauth/consent.html", "setup/setup.html"])
 def test_boot_loader_matches_js_template(page):
     html = (STATIC / page).read_text(encoding="utf-8")
     assert _template().replace("__ID__", "cl-eyes-boot") in html

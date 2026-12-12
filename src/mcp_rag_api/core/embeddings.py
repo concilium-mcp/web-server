@@ -13,7 +13,7 @@ from typing import Any, Literal
 import httpx
 import numpy as np
 
-from ..config import EMBEDDING_DIM, get_settings
+from ..config import EMBEDDING_DIM, Settings, embeddings_issue, get_settings
 from ..logging_config import get_logger
 
 InputType = Literal["document", "query"]
@@ -26,6 +26,17 @@ RETRY_BASE_DELAY = 1.0  # segundos; dobra a cada tentativa (1s, 2s)
 
 class EmbeddingProviderError(RuntimeError):
     """Falha de chamada ao provedor de embeddings após esgotar as tentativas de retry."""
+
+
+class EmbeddingsNotConfigured(RuntimeError):
+    """Provedor sem chave (plan-web-43): o servidor sobe assim, mas o que precisa de vetor espera
+    um admin escolher o provedor. A REST responde 503; o MCP devolve a mensagem como erro da tool."""
+
+    def __init__(self, issue: str) -> None:
+        super().__init__(
+            f"Embeddings não configurados ({issue}): um admin precisa escolher o provedor em "
+            "Configurações na dashboard (ou no assistente /setup)."
+        )
 
 
 async def _post_with_retry(
@@ -260,6 +271,46 @@ class HuggingFaceProvider(EmbeddingProvider):
             await self.fallback.aclose()
 
 
+class TEIProvider(HuggingFaceProvider):
+    """Servidor próprio de embeddings: text-embeddings-inference (TEI) do Hugging Face, de graça, na
+    mesma máquina do Concilium (serviço "embeddings" do compose) ou em outra. Mesmo formato do
+    HuggingFaceProvider (`POST /embed {"inputs": [...]}`), com chave opcional: na rede interna do compose
+    o servidor roda sem chave. A reserva (EMBEDDING_FALLBACK_URL) vale aqui também."""
+
+    batch_size = 32  # o TEI aceita até --max-client-batch-size (32 no compose de deploy)
+    name = "tei"
+
+    def __init__(
+        self,
+        api_url: str,
+        api_key: str = "",
+        model: str = "",
+        batch_size: int = 0,
+        transport: httpx.AsyncBaseTransport | None = None,
+        fallback_url: str = "",
+        fallback_key: str = "",
+    ) -> None:
+        super().__init__(
+            api_key or "-",
+            model,
+            tei_embed_url(api_url),
+            batch_size,
+            transport=transport,
+            fallback_url=fallback_url,
+            fallback_key=fallback_key,
+        )
+        if not api_key:
+            self.client.headers.pop("Authorization", None)
+
+
+def tei_embed_url(url: str) -> str:
+    """Aceita o endereço do servidor ("http://embeddings") ou a rota completa (".../embed")."""
+    url = url.strip().rstrip("/")
+    if not url:
+        raise RuntimeError("EMBEDDING_API_URL não configurada")
+    return url if url.endswith("/embed") else f"{url}/embed"
+
+
 class LocalProvider(EmbeddingProvider):
     """bge-m3 local (extra 'local', ~2 GB). O modelo carrega na 1ª chamada, fora do event loop."""
 
@@ -309,9 +360,10 @@ class FakeProvider(EmbeddingProvider):
         return [x / norm for x in v]
 
 
-@lru_cache
-def get_embedder() -> EmbeddingProvider:
-    s = get_settings()
+def build_provider(s: Settings) -> EmbeddingProvider:
+    """Instancia o provedor descrito por `s`, sem mexer no que está em uso (o teste da tela usa isto)."""
+    if issue := embeddings_issue(s):
+        raise EmbeddingsNotConfigured(issue)
     match s.embedding_provider:
         case "voyage":
             return VoyageProvider(s.voyage_api_key, s.embedding_model)
@@ -326,11 +378,37 @@ def get_embedder() -> EmbeddingProvider:
                 fallback_url=s.embedding_fallback_url,
                 fallback_key=s.embedding_fallback_key,
             )
+        case "tei":
+            return TEIProvider(
+                s.embedding_api_url,
+                s.embedding_api_key,
+                s.embedding_model,
+                s.embedding_batch_size,
+                fallback_url=s.embedding_fallback_url,
+                fallback_key=s.embedding_fallback_key,
+            )
         case "local":
             return LocalProvider(s.embedding_model)
         case "fake":
             return FakeProvider()
     raise RuntimeError(f"Provedor de embeddings desconhecido: {s.embedding_provider}")
+
+
+@lru_cache
+def get_embedder() -> EmbeddingProvider:
+    return build_provider(get_settings())
+
+
+def local_available() -> bool:
+    """O extra 'local' (sentence-transformers) está instalado? Sem ele a tela não oferece o provedor."""
+    import importlib.util
+
+    return importlib.util.find_spec("sentence_transformers") is not None
+
+
+async def reset_embedder() -> None:
+    """Troca de provedor pela tela: o próximo get_embedder() monta o novo a partir das configurações."""
+    await close_embedder()
 
 
 async def close_embedder() -> None:

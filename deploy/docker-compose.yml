@@ -1,6 +1,10 @@
 # Concilium (web-server) + PostgreSQL com pgvector, a partir da imagem pública do ghcr.io.
-# Não precisa clonar o repo: baixe este arquivo, crie um .env ao lado (veja docs/deploy.md) e rode
+# Jeito mais fácil: deploy/install.sh baixa este arquivo, gera o .env e sobe tudo.
+# Na mão: baixe este arquivo, crie um .env ao lado com POSTGRES_PASSWORD (veja docs/deploy.md) e rode
 #   docker compose up -d
+# Depois abra o endereço do /setup que aparece em `docker compose logs api`.
+# Embeddings grátis nesta mesma máquina (precisa de 5 GB de RAM livres): deploy/install-embeddings.sh, que
+# liga o perfil "embeddings" abaixo (COMPOSE_PROFILES=embeddings no .env). No Concilium: http://embeddings.
 name: concilium-web-server
 
 services:
@@ -31,8 +35,26 @@ services:
     environment:
       # o banco é o serviço "db" acima; sobrescreve qualquer DATABASE_URL do .env
       DATABASE_URL: postgresql://concilium:${POSTGRES_PASSWORD}@db:5432/concilium
+      # chaves de cifra geradas no primeiro start ficam neste volume (plan-web-43)
+      CONCILIUM_DATA_DIR: /data
+    volumes:
+      - app-data:/data
     ports:
       - "${CONCILIUM_PORT:-8000}:8000"
 
+  # servidor de embeddings próprio (opcional, perfil "embeddings"): bge-m3 na CPU, só na rede interna
+  embeddings:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.8
+    profiles: ["embeddings"]
+    restart: unless-stopped
+    command: ["--model-id", "BAAI/bge-m3", "--max-batch-tokens", "4096", "--max-client-batch-size", "32", "--auto-truncate"]
+    volumes:
+      - embeddings-data:/data
+    # tetos para não tomar a máquina (o install-embeddings.sh grava os valores no .env)
+    mem_limit: ${EMBEDDINGS_MEM_LIMIT:-4g}
+    cpus: ${EMBEDDINGS_CPUS:-2}
+
 volumes:
   db-data:
+  app-data:
+  embeddings-data:

@@ -46,17 +46,18 @@ def settings_env(monkeypatch):
         get_settings.cache_clear()
 
 
-def test_check_config_falha_rapido_sem_chave_do_provider(monkeypatch, settings_env):
+def test_check_config_sobe_sem_chave_do_provider_e_avisa(monkeypatch, settings_env):
+    # plan-web-43: sem a chave o servidor sobe (o admin escolhe o provedor pela tela) e o boot avisa
     monkeypatch.setenv("EMBEDDING_PROVIDER", "voyage")
     monkeypatch.delenv("VOYAGE_API_KEY", raising=False)
-    with pytest.raises(RuntimeError, match="VOYAGE_API_KEY"):
-        check_config()
+    warnings = check_config()
+    assert any("Embeddings não configurados" in w and "VOYAGE_API_KEY" in w for w in warnings)
 
 
 def test_check_config_ok_sem_chave_quando_provider_fake(monkeypatch, settings_env):
     monkeypatch.setenv("EMBEDDING_PROVIDER", "fake")
     warnings = check_config()
-    assert not any("exige" in w for w in warnings)
+    assert not any("Embeddings não configurados" in w for w in warnings)
 
 
 def test_check_config_avisa_public_url_padrao_e_auth_desligada(monkeypatch, settings_env):

@@ -96,6 +96,28 @@ O que o Concilium entrega é **o contexto certo**, não uma conta menor. No noss
 
 ## Início rápido
 
+### Um comando (Docker)
+
+Em qualquer servidor Linux com Docker:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/concilium-mcp/web-server/main/deploy/install.sh | sh
+```
+
+Ele baixa o compose para `~/concilium`, gera a senha do banco, sobe o app e um Postgres com pgvector e mostra um link do `/setup`. Abra no navegador: você cria a conta de admin, escolhe o provedor de embeddings (Hugging Face, seu próprio servidor, Voyage ou OpenAI; a chave é testada antes de salvar) e escolhe a IA para conectar: Claude, ChatGPT, Codex, Cursor, VS Code, Gemini CLI, Cline, Roo, Zed, LM Studio, Le Chat, n8n, Goose, opencode ou qualquer outra que fale MCP. Sem `.env` para editar e sem CLI. Rode o mesmo comando de novo para atualizar.
+
+Dá para trocar o provedor depois em **menu do usuário → Configurações**, com barra de progresso da reindexação.
+
+**Embeddings de graça na sua máquina.** Com 5 GB de RAM livres (8 GB no total com o Concilium e o banco), 2 núcleos e uns 6 GB de disco num processador x86_64, rode:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/concilium-mcp/web-server/main/deploy/install-embeddings.sh | sh
+```
+
+Ele confere RAM e disco, sobe o [text-embeddings-inference](https://github.com/huggingface/text-embeddings-inference) com o mesmo modelo bge-m3 do Hugging Face e mostra o endereço. Na mesma máquina do Concilium fica só na rede interna: escolha **Seu servidor** e use `http://embeddings`. Em outra máquina, ele gera uma chave e abre a porta 8080 (proteja com firewall ou VPN). Como o modelo é o mesmo, trocar entre Hugging Face e seu servidor não pede reindexação.
+
+### A partir do código
+
 **Requisitos:** Python 3.11+, [uv](https://docs.astral.sh/uv/) e PostgreSQL 16 com a extensão [pgvector](https://github.com/pgvector/pgvector).
 
 ```bash
