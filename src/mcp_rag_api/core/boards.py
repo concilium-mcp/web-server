@@ -200,8 +200,9 @@ async def _event(
 ) -> None:
     actor = p.actor if p is not None else "system"
     await conn.execute(
-        "INSERT INTO board_events (board_id, card_id, actor, actor_kind, client, session_id, kind, changes, note) "
-        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        "INSERT INTO board_events "
+        "(board_id, card_id, actor, actor_kind, client, session_id, kind, changes, note, via) "
+        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         board_id,
         card_id,
         actor,
@@ -211,6 +212,7 @@ async def _event(
         kind,
         {k: [_jsonable(a), _jsonable(b)] for k, (a, b) in changes.items()} if changes else None,
         note,
+        p.via if p is not None else None,
     )
     if actor != "integration:trello":  # eco: o que veio do Trello não volta para ele
         await enqueue_mirror(conn, board_id, card_id, kind, note)

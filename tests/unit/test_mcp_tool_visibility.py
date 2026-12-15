@@ -93,3 +93,20 @@ async def test_dev_profile_trims_catalog_by_url():
     assert {"search_knowledge", "get_document", "start_card", "check_item", "my_work"} <= dev
     assert not {"create_collection", "list_folders", "set_column", "board_log", "recall"} & dev
     assert unknown == full and len(dev) < len(full) / 2
+
+
+# plan-web-44: "Eu mesmo" de administrador age como agentes com agent_slug, mesmo sem agents:manage
+ADMIN_PERSON_RW = Principal(actor="dash:adri", scopes=frozenset({"read", "write"}), kind="person", owner_role="admin")
+EDITOR_PERSON_RW = Principal(actor="dash:edu", scopes=frozenset({"read", "write"}), kind="person", owner_role="editor")
+
+
+async def test_admin_person_sees_agent_context_tools_without_manage():
+    tools = await _listed(ADMIN_PERSON_RW)
+    assert AGENT_CONTEXT_TOOLS <= set(tools)
+    assert "agent_slug" in tools["load_agent"]  # a nota pede o agent_slug
+    assert "propose_agent_update" not in tools and "create_agent" not in tools
+
+
+async def test_editor_person_still_does_not_see_agent_context_tools():
+    tools = await _listed(EDITOR_PERSON_RW)
+    assert not (AGENT_CONTEXT_TOOLS | SELF_ONLY_TOOLS) & set(tools)

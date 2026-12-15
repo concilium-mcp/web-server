@@ -124,6 +124,19 @@ function renderConsent(info) {
       <p class="muted consent-note hidden" id="consent-agent-note">${t("oauth.actAsAgentNote")}</p>
     </div>`
     : "";
+  // "Eu mesmo" de administrador: agentes que a conexão pode assumir passando agent_slug (plan-web-44)
+  const acting = info.agents.length
+    ? `
+      <div class="form-label">${t("oauth.actingAgents")}</div>
+      <div class="consent-list">
+        <label class="consent-perm"><input type="radio" name="acting" value="all" checked /><span>${t("oauth.actingAll")}</span></label>
+        <label class="consent-perm"><input type="radio" name="acting" value="some" /><span>${t("oauth.actingSome")}</span></label>
+        <div class="consent-cols hidden" id="consent-acting">
+          ${info.agents.map((a) => `<label class="consent-perm consent-col"><input type="checkbox" name="acting-agent" value="${escHtml(a.slug)}" /><span>${icon("bot", 14)} ${escHtml(a.name)}</span></label>`).join("")}
+        </div>
+      </div>
+      <p class="muted consent-note">${t("oauth.actingNote")}</p>`
+    : "";
 
   shell(`
     ${header(info)}
@@ -142,6 +155,7 @@ function renderConsent(info) {
         <label class="consent-perm"><input type="radio" name="folders" value="some" ${cols ? "" : "disabled"} /><span>${t("oauth.foldersSome")}</span></label>
         <div class="consent-cols hidden" id="consent-cols">${cols}</div>
       </div>
+      ${acting}
     </div>
     <p class="muted consent-note">${t("oauth.revokeNote")}</p>
     <div class="form-error hidden" id="consent-error"></div>
@@ -154,6 +168,10 @@ function renderConsent(info) {
   const colsBox = $("#consent-cols");
   for (const radio of app.querySelectorAll('input[name="folders"]')) {
     radio.addEventListener("change", () => colsBox.classList.toggle("hidden", radio.value !== "some" || !radio.checked));
+  }
+  const actingBox = $("#consent-acting");
+  for (const radio of app.querySelectorAll('input[name="acting"]')) {
+    radio.addEventListener("change", () => actingBox.classList.toggle("hidden", radio.value !== "some" || !radio.checked));
   }
   const agentSelect = $("#consent-agent");
   agentSelect?.addEventListener("change", () => {
@@ -177,6 +195,15 @@ function renderConsent(info) {
       error.classList.remove("hidden");
       return;
     }
+    const someAgents = $('input[name="acting"]:checked')?.value === "some";
+    const allowedAgents = someAgents
+      ? [...app.querySelectorAll('input[name="acting-agent"]:checked')].map((el) => el.value)
+      : [];
+    if (approve && someAgents && !allowedAgents.length && !agentSelect?.value) {
+      error.textContent = t("oauth.pickAgent");
+      error.classList.remove("hidden");
+      return;
+    }
     for (const b of app.querySelectorAll(".consent-actions .btn")) b.disabled = true;
     try {
       const { redirect } = await call("POST", `/oauth/api/requests/${encodeURIComponent(requestId)}/decision`, {
@@ -184,6 +211,7 @@ function renderConsent(info) {
         scopes: [...app.querySelectorAll('input[name="scope"]:checked')].map((el) => el.value),
         collections,
         agent_slug: agentSelect?.value || null,
+        allowed_agents: agentSelect?.value ? [] : allowedAgents,
       });
       shell(`
         ${header(info)}

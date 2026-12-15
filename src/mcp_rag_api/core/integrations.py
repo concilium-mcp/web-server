@@ -141,7 +141,7 @@ async def save_integration(
                 p.actor,
                 settings or {},
             )
-        await audit(conn, p.actor, "integration.save", str(iid), provider=provider, label=label)
+        await audit(conn, p, "integration.save", str(iid), provider=provider, label=label)
     return await get_integration(p, str(iid))
 
 
@@ -179,7 +179,7 @@ async def disconnect(p: Principal, integration_id: str) -> dict:
             iid,
         )
         n = await conn.execute("UPDATE board_links SET mode = 'import' WHERE integration_id = $1", iid)
-        await audit(conn, p.actor, "integration.disconnect", str(iid))
+        await audit(conn, p, "integration.disconnect", str(iid))
     return {"disconnected": True, "boards_unmirrored": int(n.split()[-1])}
 
 

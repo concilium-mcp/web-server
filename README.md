@@ -183,6 +183,8 @@ claude mcp add --transport http concilium http://localhost:8000/mcp \
   --header "Authorization: Bearer kb_sk_YOUR_KEY"
 ```
 
+**One connection, one agent per project.** An admin's own connection ("Myself" on the Authorize screen) can act as any agent by passing `agent_slug` on each call (`load_agent`, `remember`, `save_session`, tasks, cards, documents). It then writes as that agent (`agent:<slug>`), sees that agent's folders and keeps only the permissions the agent and the connection have in common; the audit log records who was behind it. To limit it, pick the agents under "Agents it can act as" when authorizing. Put the slug in each project's `CLAUDE.md`, e.g. *"Call load_agent with agent_slug=support-bot at the start"*.
+
 **Claude Desktop** and other local clients can run the server over stdio: `uv run mcp-rag-api stdio` (the key is read from `KB_API_KEY`).
 
 **Your own agents** (Claude Agent SDK or any MCP client) can point to `https://your-domain/mcp` with an `Authorization: Bearer` header. Anything else can use the REST API, documented at `/dash/docs` (requires a dashboard login).

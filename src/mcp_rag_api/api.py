@@ -41,6 +41,18 @@ async def principal(authorization: str | None = Header(default=None)) -> Princip
 Auth = Depends(principal)
 
 
+async def agent_principal(slug: str, p: Principal = Auth) -> Principal:
+    """Rotas /agents/{slug}/… do contexto do agente: uma conexão "Eu mesmo" (OAuth) age como o agente da rota
+    (plan-web-44); chaves e agentes seguem o caminho de gestor do core."""
+    if p.kind != "person" or slug == p.agent_slug:
+        return p
+    async with db.pool().acquire() as conn:
+        return await agents.context_principal(conn, p, slug)
+
+
+AgentAuth = Depends(agent_principal)
+
+
 # ---------------------------------------------------------------- modelos
 
 
@@ -440,43 +452,45 @@ async def restore_agent_version(slug: str, version: int, change_note: str | None
 
 
 @router.get("/agents/{slug}/context")
-async def agent_context(slug: str, p: Principal = Auth) -> dict:
+async def agent_context(slug: str, p: Principal = AgentAuth) -> dict:
     return await memory.load_agent(p, slug)
 
 
 @router.get("/agents/{slug}/memories")
-async def recall(slug: str, query: str, include_shared: bool = True, limit: int = 8, p: Principal = Auth) -> list[dict]:
+async def recall(
+    slug: str, query: str, include_shared: bool = True, limit: int = 8, p: Principal = AgentAuth
+) -> list[dict]:
     return await memory.recall(p, query, slug, include_shared, limit)
 
 
 @router.post("/agents/{slug}/memories")
-async def remember(slug: str, body: MemoryIn, p: Principal = Auth) -> dict:
+async def remember(slug: str, body: MemoryIn, p: Principal = AgentAuth) -> dict:
     return await memory.remember(p, agent_slug=slug, **body.model_dump())
 
 
 @router.delete("/agents/{slug}/memories/{memory_id}")
-async def forget(slug: str, memory_id: int, replacement: str | None = None, p: Principal = Auth) -> dict:
+async def forget(slug: str, memory_id: int, replacement: str | None = None, p: Principal = AgentAuth) -> dict:
     """Apaga uma memória; com `replacement`, corrige o conteúdo em vez de apagar."""
     return await memory.forget(p, memory_id, replacement, slug)
 
 
 @router.get("/agents/{slug}/sessions")
-async def list_sessions(slug: str, limit: int = 10, p: Principal = Auth) -> list[dict]:
+async def list_sessions(slug: str, limit: int = 10, p: Principal = AgentAuth) -> list[dict]:
     return await memory.list_sessions(p, slug, limit)
 
 
 @router.post("/agents/{slug}/sessions")
-async def save_session(slug: str, body: SessionIn, p: Principal = Auth) -> dict:
+async def save_session(slug: str, body: SessionIn, p: Principal = AgentAuth) -> dict:
     return await memory.save_session(p, agent_slug=slug, **body.model_dump())
 
 
 @router.get("/agents/{slug}/tasks")
-async def list_tasks(slug: str, status: list[str] | None = Query(default=None), p: Principal = Auth) -> list[dict]:
+async def list_tasks(slug: str, status: list[str] | None = Query(default=None), p: Principal = AgentAuth) -> list[dict]:
     return await memory.list_tasks(p, status, slug)
 
 
 @router.post("/agents/{slug}/tasks")
-async def upsert_task(slug: str, body: TaskIn, p: Principal = Auth) -> dict:
+async def upsert_task(slug: str, body: TaskIn, p: Principal = AgentAuth) -> dict:
     return await memory.upsert_task(p, agent_slug=slug, **body.model_dump())
 
 

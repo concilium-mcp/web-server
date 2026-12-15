@@ -45,7 +45,7 @@ async def update_settings(p: Principal, integration_id: str, collection_id: str 
     settings = await _settings(collection_id)
     async with pool().acquire() as conn, conn.transaction():
         await conn.execute("UPDATE integrations SET settings = $2 WHERE id = $1", uuid.UUID(row["id"]), settings)
-        await audit(conn, p.actor, "integration.settings", row["id"], provider=PROVIDER, **settings)
+        await audit(conn, p, "integration.settings", row["id"], provider=PROVIDER, **settings)
     return await integrations.get_integration(p, integration_id)
 
 

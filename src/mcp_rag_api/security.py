@@ -11,6 +11,7 @@ import hashlib
 import secrets
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID
 
 import asyncpg
@@ -50,6 +51,21 @@ class VersionConflict(KBError):
         self.actor = actor  # quem gravou a versão atual, quando conhecido
 
 
+# Quem está do outro lado (plan-web-44). "person" = conexão OAuth "Eu mesmo" de um usuário da dash: é o único
+# tipo que pode agir como um agente (agent_slug). O padrão é "system" (dash, integrações), nunca "person".
+PrincipalKind = Literal["agent", "key", "person", "dev", "system"]
+
+
+def expand_scopes(scopes: frozenset[str] | set[str] | list[str]) -> frozenset[str]:
+    """Escopos explícitos + implicados; "admin" vale todos."""
+    s = set(scopes)
+    if "admin" in s:
+        return frozenset(VALID_SCOPES)
+    for scope in list(s):
+        s |= _IMPLIES.get(scope, set())
+    return frozenset(s)
+
+
 @dataclass(frozen=True)
 class Principal:
     actor: str
@@ -57,6 +73,14 @@ class Principal:
     agent_id: UUID | None = None
     agent_slug: str | None = None
     allowed_collections: tuple[str, ...] = field(default_factory=tuple)  # vazio = todas
+    kind: PrincipalKind = "system"
+    # conexão OAuth: papel do usuário dono, a conexão e os agentes que ela pode assumir (vazio = todos)
+    owner_role: str | None = None
+    grant_id: UUID | None = None
+    allowed_agents: tuple[UUID, ...] = field(default_factory=tuple)
+    connection: str | None = None  # rótulo da conexão OAuth ("Claude Code (abcd1234)")
+    # agindo como agente: quem está de fato do outro lado ("dash:fulano · conexão X (abcd1234)")
+    via: str | None = None
 
     def has(self, scope: str) -> bool:
         if "admin" in self.scopes or scope in self.scopes:
@@ -87,7 +111,7 @@ class Principal:
         return list(self.allowed_collections) or None
 
 
-DEV_PRINCIPAL = Principal(actor="dev", scopes=frozenset({"admin"}))
+DEV_PRINCIPAL = Principal(actor="dev", scopes=frozenset({"admin"}), kind="dev")
 
 
 def validate_scopes(scopes: list[str]) -> list[str]:
@@ -138,7 +162,7 @@ async def resolve_key(conn: asyncpg.Connection, raw: str) -> Principal:
         row["id"],
     )
     if row["agent_id"] is None:
-        return Principal(actor=f"key:{row['prefix']}", scopes=frozenset(row["key_scopes"]))
+        return Principal(actor=f"key:{row['prefix']}", scopes=frozenset(row["key_scopes"]), kind="key")
     if row["agent_status"] != "active":
         raise PermissionDenied("O agente desta chave está arquivado.")
     return Principal(
@@ -147,6 +171,7 @@ async def resolve_key(conn: asyncpg.Connection, raw: str) -> Principal:
         agent_id=row["agent_id"],
         agent_slug=row["slug"],
         allowed_collections=tuple(row["allowed_collections"]),
+        kind="agent",
     )
 
 
@@ -157,12 +182,13 @@ async def resolve_oauth_token(conn: asyncpg.Connection, raw: str) -> Principal:
         """
         SELECT t.expires_at, t.revoked_at, t.scopes,
                g.id AS grant_id, g.revoked_at AS grant_revoked_at, g.allowed_collections, g.agent_id,
-               g.last_used_at, u.username, u.role, u.disabled_at,
+               g.allowed_agents, g.last_used_at, u.username, u.role, u.disabled_at, c.client_name,
                a.slug, a.scopes AS agent_scopes, a.allowed_collections AS agent_collections,
                a.status AS agent_status
         FROM oauth_tokens t
         JOIN oauth_grants g ON g.id = t.grant_id
         JOIN dash_users u ON u.id = g.user_id
+        JOIN oauth_clients c ON c.client_id = g.client_id
         LEFT JOIN agents a ON a.id = g.agent_id
         WHERE t.token_hash = $1 AND t.kind = 'access'
         """,
@@ -187,6 +213,11 @@ async def resolve_oauth_token(conn: asyncpg.Connection, raw: str) -> Principal:
             actor=f"dash:{row['username']}",
             scopes=frozenset(row["scopes"]),
             allowed_collections=tuple(row["allowed_collections"]),
+            kind="person",
+            owner_role=row["role"],
+            grant_id=row["grant_id"],
+            allowed_agents=tuple(row["allowed_agents"]),
+            connection=f"{row['client_name'] or 'sem nome'} ({str(row['grant_id'])[:8]})",
         )
     if row["agent_status"] != "active":
         raise PermissionDenied("O agente desta conexão está arquivado.")
@@ -196,6 +227,7 @@ async def resolve_oauth_token(conn: asyncpg.Connection, raw: str) -> Principal:
         agent_id=row["agent_id"],
         agent_slug=row["slug"],
         allowed_collections=tuple(row["agent_collections"]),
+        kind="agent",
     )
 
 

@@ -65,7 +65,7 @@ async def create_collection(p: Principal, name: str, description: str | None = N
             name,
             description,
         )
-        await audit(conn, p.actor, "collection.upsert", name)
+        await audit(conn, p, "collection.upsert", name)
     return record(row)  # type: ignore[return-value]
 
 
@@ -250,7 +250,7 @@ async def add_document(
             await _write_chunks(conn, doc_id, chunks)
             await sync_wikilinks(conn, doc_id, content, p.actor)
             await resolve_pending(conn, doc_id, title)
-            await audit(conn, p.actor, "document.create", str(doc_id), collection=collection, title=title)
+            await audit(conn, p, "document.create", str(doc_id), collection=collection, title=title)
     return {"created": True, "document_id": str(doc_id), "version": 1, "chunks": len(chunks)}
 
 
@@ -344,7 +344,7 @@ async def update_document(
             await sync_wikilinks(conn, doc_uuid, new_content, p.actor)
             if new_title != current["title"]:
                 await resolve_pending(conn, doc_uuid, new_title)
-        await audit(conn, p.actor, "document.update", document_id, version=version, note=change_note)
+        await audit(conn, p, "document.update", document_id, version=version, note=change_note)
     return {"updated": True, "document_id": document_id, "version": version, "reindexed": chunks is not None}
 
 
@@ -445,7 +445,7 @@ async def archive_document(p: Principal, document_id: str, reason: str) -> dict:
                 parse_uuid(document_id),
                 p.actor,
             )
-            await audit(conn, p.actor, "document.archive", document_id, reason=reason)
+            await audit(conn, p, "document.archive", document_id, reason=reason)
     return {"archived": True, "document_id": document_id}
 
 
@@ -470,7 +470,7 @@ async def move_document(p: Principal, document_id: str, collection: str) -> dict
                 )
             except asyncpg.UniqueViolationError as e:
                 raise KBError(f"Já existe um documento com o mesmo external_id em '{collection}'.") from e
-            await audit(conn, p.actor, "document.move", document_id, source=doc["collection"], destination=collection)
+            await audit(conn, p, "document.move", document_id, source=doc["collection"], destination=collection)
     return {"moved": True, "document_id": document_id, "collection": collection}
 
 

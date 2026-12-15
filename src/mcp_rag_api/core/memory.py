@@ -67,6 +67,8 @@ async def load_agent(p: Principal, agent_slug: str | None = None) -> dict:
             await conn.execute(
                 "UPDATE agent_memories SET last_used_at = now() WHERE id = ANY($1)", [m["id"] for m in memories]
             )
+        if p.via:  # pessoa assumindo o agente (plan-web-44): marca o início da sessão no audit
+            await audit(conn, p, "agent.act_as", agent["slug"])
     return {
         "agent": _profile(agent),
         "instructions": LIFECYCLE_INSTRUCTIONS,
@@ -161,7 +163,7 @@ async def remember(
                 source,
                 can_share,
             )
-            await audit(conn, p.actor, "memory.merge", agent["slug"], memory_id=similar["id"], shared=shared)
+            await audit(conn, p, "memory.merge", agent["slug"], memory_id=similar["id"], shared=shared)
             return {"action": "updated_existing", "memory_id": similar["id"], "previous": similar["content"]}
         memory_id = await conn.fetchval(
             """
@@ -177,7 +179,7 @@ async def remember(
             source,
             expires_at,
         )
-        await audit(conn, p.actor, "memory.create", agent["slug"], memory_id=memory_id, shared=shared)
+        await audit(conn, p, "memory.create", agent["slug"], memory_id=memory_id, shared=shared)
     return {"action": "created", "memory_id": memory_id}
 
 
@@ -216,7 +218,7 @@ async def forget(p: Principal, memory_id: int, replacement: str | None = None, a
             raise NotFound(f"Memória {memory_id} não encontrada para o agente '{agent['slug']}'.")
         await audit(
             conn,
-            p.actor,
+            p,
             "memory.correct" if vector is not None else "memory.delete",
             agent["slug"],
             memory_id=memory_id,
@@ -244,9 +246,10 @@ async def save_session(
             started_at,
             summary.strip(),
             next_steps,
-            metadata or {},
+            # pessoa agindo como o agente (plan-web-44): quem estava do outro lado fica na sessão
+            {**(metadata or {}), "via": p.via} if p.via else (metadata or {}),
         )
-        await audit(conn, p.actor, "session.save", agent["slug"], session_id=str(row["id"]))
+        await audit(conn, p, "session.save", agent["slug"], session_id=str(row["id"]))
     return {"session_id": str(row["id"]), "saved_at": row["ended_at"].isoformat()}
 
 
@@ -321,7 +324,7 @@ async def upsert_task(
             if row is None:
                 raise NotFound(f"Tarefa {task_id} não encontrada para o agente '{agent['slug']}'.")
             action = "task.update"
-        await audit(conn, p.actor, action, agent["slug"], task_id=row["id"])
+        await audit(conn, p, action, agent["slug"], task_id=row["id"])
     return record(row)  # type: ignore[return-value]
 
 

@@ -486,7 +486,7 @@ async def plan_import(p: Principal, integration_id: str, collection: str, projec
         # a escolha volta marcada da próxima vez
         settings = {"collection": collection, "projects": project_ids}
         await conn.execute("UPDATE integrations SET settings = $2 WHERE id = $1", iid, settings)
-        await audit(conn, p.actor, "integration.import", str(iid), provider=provider, tasks=len(plan.tasks))
+        await audit(conn, p, "integration.import", str(iid), provider=provider, tasks=len(plan.tasks))
     return plan
 
 

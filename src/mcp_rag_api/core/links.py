@@ -112,7 +112,7 @@ async def link_documents(p: Principal, source_id: str, target_id: str, note: str
             )
             created = link_id is not None
             if created:
-                await audit(conn, p.actor, "document.link", source_id, target_id=target_id, note=note)
+                await audit(conn, p, "document.link", source_id, target_id=target_id, note=note)
             else:
                 link_id = await conn.fetchval(
                     "SELECT id FROM document_links WHERE source_id = $1 AND target_id = $2 AND kind = 'manual'",
@@ -134,7 +134,7 @@ async def unlink_documents(p: Principal, link_id: int) -> dict:
         await _load_doc(conn, p, str(link["source_id"]))  # checa acesso à coleção da origem
         async with conn.transaction():
             await conn.execute("DELETE FROM document_links WHERE id = $1", link_id)
-            await audit(conn, p.actor, "document.unlink", str(link["source_id"]), link_id=link_id)
+            await audit(conn, p, "document.unlink", str(link["source_id"]), link_id=link_id)
     return {"deleted": True, "link_id": link_id}
 
 

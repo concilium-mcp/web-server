@@ -177,7 +177,7 @@ async def create_folder(p: Principal, collection: str, name: str, parent_id: str
             name,
             p.actor,
         )
-        await audit(conn, p.actor, "folder.create", str(fid), collection=collection, parent_id=parent_id, name=name)
+        await audit(conn, p, "folder.create", str(fid), collection=collection, parent_id=parent_id, name=name)
     return {"id": str(fid), "collection": collection, "parent_id": parent_id, "name": name}
 
 
@@ -187,7 +187,7 @@ async def rename_folder(p: Principal, folder_id: str, name: str) -> dict:
     async with pool().acquire() as conn, conn.transaction():
         folder = await _load_folder(conn, p, folder_id)
         await conn.execute("UPDATE folders SET name = $2, updated_at = now() WHERE id = $1", folder["id"], name)
-        await audit(conn, p.actor, "folder.rename", folder_id, old=folder["name"], new=name)
+        await audit(conn, p, "folder.rename", folder_id, old=folder["name"], new=name)
     return {"id": folder_id, "name": name}
 
 
@@ -227,7 +227,7 @@ async def move_folder(p: Principal, folder_id: str, collection: str, parent_id: 
             raise KBError(f"Uma nota desta pasta já existe em '{collection}' (mesmo external_id).") from e
         await audit(
             conn,
-            p.actor,
+            p,
             "folder.move",
             folder_id,
             source=folder["collection"],
@@ -250,7 +250,7 @@ async def delete_folder(p: Principal, folder_id: str) -> dict:
         moved_folders = await conn.execute("UPDATE folders SET parent_id = $2 WHERE parent_id = $1", fid, parent)
         moved_notes = await conn.execute("UPDATE documents SET folder_id = $2 WHERE folder_id = $1", fid, parent)
         await conn.execute("DELETE FROM folders WHERE id = $1", fid)
-        await audit(conn, p.actor, "folder.delete", folder_id, collection=folder["collection"], name=folder["name"])
+        await audit(conn, p, "folder.delete", folder_id, collection=folder["collection"], name=folder["name"])
     return {
         "deleted": True,
         "id": folder_id,
@@ -289,7 +289,7 @@ async def rename_collection(p: Principal, name: str, new_name: str) -> dict:
             name,
             new_name,
         )
-        await audit(conn, p.actor, "collection.rename", str(cid), old=name, new=new_name)
+        await audit(conn, p, "collection.rename", str(cid), old=name, new=new_name)
     return {
         "name": new_name,
         "renamed": True,
@@ -361,7 +361,7 @@ async def place_document(p: Principal, document_id: str, folder_id: str | None) 
             raise KBError("Documento arquivado não pode ser movido.")
         target = await _parent_in(conn, p, folder_id, doc["collection_id"])
         await conn.execute("UPDATE documents SET folder_id = $2 WHERE id = $1", doc["id"], target)
-        await audit(conn, p.actor, "document.place", document_id, collection=doc["collection"], folder_id=folder_id)
+        await audit(conn, p, "document.place", document_id, collection=doc["collection"], folder_id=folder_id)
     return {"document_id": document_id, "collection": doc["collection"], "folder_id": folder_id}
 
 
@@ -410,7 +410,7 @@ async def _resolve_path(
             p.actor,
         )
         created.append(PATH_SEP.join(walked))
-        await audit(conn, p.actor, "folder.create", str(parent), collection=collection, path=PATH_SEP.join(walked))
+        await audit(conn, p, "folder.create", str(parent), collection=collection, path=PATH_SEP.join(walked))
     assert parent is not None  # split_folder_path nunca devolve lista vazia
     return parent, PATH_SEP.join(walked), created
 
@@ -470,7 +470,7 @@ async def place_document_at_path(p: Principal, document_id: str, folder_path: st
             )
         await conn.execute("UPDATE documents SET folder_id = $2 WHERE id = $1", doc["id"], target)
         path = await _folder_path(conn, target)
-        await audit(conn, p.actor, "document.place", document_id, collection=doc["collection"], folder_path=path)
+        await audit(conn, p, "document.place", document_id, collection=doc["collection"], folder_path=path)
     return {"document_id": document_id, "collection": doc["collection"], "folder_path": path}
 
 

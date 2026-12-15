@@ -392,6 +392,7 @@ async def decide(
     scopes: list[str],
     collections: list[str],
     agent_slug: str | None,
+    allowed_agents: list[str] | None = None,
 ) -> str:
     """Aprova ou recusa o pedido; devolve a URL de volta para o cliente (com code ou error)."""
     row = await _pending_request(request_id)
@@ -425,6 +426,16 @@ async def decide(
             if agent_id is None:
                 raise NotFound(f"Agente '{agent_slug}' não encontrado.")
             cols = []  # o perfil do agente define escopos e pastas
+        # "Eu mesmo" de administrador age como agentes com agent_slug (plan-web-44): vazio = todos que ele gere
+        acting_ids: list[uuid.UUID] = []
+        if allowed_agents and not agent_slug:
+            if not user.is_admin:
+                raise PermissionDenied("Só administradores escolhem agentes para a conexão assumir.")
+            slugs = sorted(set(allowed_agents))
+            found = await conn.fetch("SELECT id, slug FROM agents WHERE slug = ANY($1) AND status = 'active'", slugs)
+            if missing := sorted(set(slugs) - {r["slug"] for r in found}):
+                raise NotFound(f"Agentes não encontrados: {', '.join(missing)}")
+            acting_ids = [r["id"] for r in found]
 
         # reconectar o mesmo app substitui a conexão anterior (Conexões sem duplicata)
         old = await conn.fetch(
@@ -436,8 +447,9 @@ async def decide(
             await _revoke_grant(conn, g["id"])
         grant_id = await conn.fetchval(
             """
-            INSERT INTO oauth_grants (client_id, user_id, agent_id, scopes, allowed_collections, resource)
-            VALUES ($1, $2, $3, $4, $5, $6) RETURNING id
+            INSERT INTO oauth_grants
+              (client_id, user_id, agent_id, scopes, allowed_collections, resource, allowed_agents)
+            VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id
             """,
             row["client_id"],
             uuid.UUID(user.id),
@@ -445,6 +457,7 @@ async def decide(
             granted,
             cols,
             row["resource"],
+            acting_ids,
         )
         code = _new_secret()
         await conn.execute(
@@ -479,7 +492,10 @@ async def list_grants(user: DashUser, *, all_users: bool = False) -> list[dict[s
     rows = await pool().fetch(
         """
         SELECT g.id, g.scopes, g.allowed_collections, g.created_at, g.last_used_at,
-               c.client_name, c.redirect_uris, u.username, a.slug AS agent_slug, a.name AS agent_name
+               c.client_name, c.redirect_uris, u.username, u.role, a.slug AS agent_slug, a.name AS agent_name,
+               (SELECT coalesce(array_agg(x.name ORDER BY x.name), '{}') FROM agents x
+                WHERE x.id = ANY(g.allowed_agents)) AS acting_agents,
+               cardinality(g.allowed_agents) = 0 AS acting_all
         FROM oauth_grants g
         JOIN oauth_clients c ON c.client_id = g.client_id
         JOIN dash_users u ON u.id = g.user_id
@@ -500,6 +516,13 @@ async def list_grants(user: DashUser, *, all_users: bool = False) -> list[dict[s
             "username": r["username"],
             "agent_slug": r["agent_slug"],
             "agent_name": r["agent_name"],
+            # "Eu mesmo" de admin: pode assumir agentes com agent_slug — todos (inclusive os criados depois)
+            # ou só os da lista. None = a conexão não assume agente nenhum.
+            "acting": (
+                {"all": r["acting_all"], "agents": list(r["acting_agents"])}
+                if r["agent_slug"] is None and r["role"] == "admin"
+                else None
+            ),
             "created_at": r["created_at"].isoformat(),
             "last_used_at": r["last_used_at"].isoformat() if r["last_used_at"] else None,
         }

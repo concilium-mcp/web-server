@@ -8,12 +8,15 @@ import json
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import asyncpg
 from pgvector.asyncpg import register_vector
 
 from .config import default_migrations_dir, get_settings
+
+if TYPE_CHECKING:
+    from .security import Principal
 
 _pool: asyncpg.Pool | None = None
 
@@ -117,7 +120,15 @@ def records(rows: list[asyncpg.Record]) -> list[dict[str, Any]]:
     return [record(r) for r in rows]  # type: ignore[misc]
 
 
-async def audit(conn: asyncpg.Connection, actor: str, action: str, target: str | None, **details: Any) -> None:
+async def audit(
+    conn: asyncpg.Connection, actor: "str | Principal", action: str, target: str | None, **details: Any
+) -> None:
+    """Com um Principal, grava o actor dele e, se ele age como agente por uma conexão de pessoa, quem está de
+    fato do outro lado em details.via (plan-web-44)."""
+    if not isinstance(actor, str):
+        if actor.via:
+            details["via"] = actor.via
+        actor = actor.actor
     await conn.execute(
         "INSERT INTO audit_log (actor, action, target, details) VALUES ($1, $2, $3, $4)",
         actor,

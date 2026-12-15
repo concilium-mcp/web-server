@@ -44,6 +44,7 @@ class DecisionIn(BaseModel):
     scopes: list[str] = Field(default_factory=list)
     collections: list[str] = Field(default_factory=list)  # vazio = todas
     agent_slug: str | None = None
+    allowed_agents: list[str] = Field(default_factory=list)  # "Eu mesmo": agentes que pode assumir (vazio = todos)
 
 
 @consent_router.post("/oauth/api/requests/{request_id}/decision", include_in_schema=False)
@@ -55,6 +56,7 @@ async def consent_decision(request_id: str, body: DecisionIn, user: DashUser = D
         scopes=body.scopes,
         collections=body.collections,
         agent_slug=body.agent_slug,
+        allowed_agents=body.allowed_agents,
     )
     return {"redirect": redirect}
 

@@ -19,13 +19,17 @@ function grantRow(g, showUser) {
     ? `<span class="chip">${icon("bot", 12)}<span class="chip-text">${escHtml(g.agent_name || g.agent_slug)}</span></span>`
     : `<span class="tcell-who">${icon("circle-user-round", 14)}<span class="chip-text">${escHtml(showUser ? g.username : t("connections.asYou"))}</span></span>`;
   const folders = g.collections.length ? g.collections.join(", ") : t("connections.allFolders");
+  // "Eu mesmo" de admin: agentes que a conexão pode assumir com agent_slug (plan-web-44)
+  const acting = g.acting
+    ? ` · ${escHtml(g.acting.all ? t("connections.actingAll") : t("connections.actingSome", { agents: g.acting.agents.join(", ") }))}`
+    : "";
   return `
     <div class="trow">
       <div class="tcell-main">
         <span class="row-icon">${icon("plug")}</span>
         <div class="grow">
           <div class="row-title">${escHtml(g.client_name)}</div>
-          <div class="muted" title="${escHtml(folders)}">${escHtml(g.redirect_host || "")} · ${escHtml(folders)}</div>
+          <div class="muted" title="${escHtml(folders)}">${escHtml(g.redirect_host || "")} · ${escHtml(folders)}${acting}</div>
         </div>
       </div>
       <div class="tcell">${g.agent_slug ? `<span class="muted">${t("connections.agentProfile")}</span>` : accessChips(g.scopes)}</div>

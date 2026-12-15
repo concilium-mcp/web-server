@@ -1,12 +1,21 @@
 """Registro de agentes: cadastro, versões, propostas, autonomia e chaves — tudo operável pelo MCP."""
 
+import dataclasses
 from typing import Any
 
 import asyncpg
 
 from ..config import get_settings
 from ..db import audit, pool, record, records
-from ..security import KBError, NotFound, PermissionDenied, Principal, create_api_key, validate_scopes
+from ..security import (
+    KBError,
+    NotFound,
+    PermissionDenied,
+    Principal,
+    create_api_key,
+    expand_scopes,
+    validate_scopes,
+)
 
 # Campos que só mudam por ação de quem tem agents:manage — nunca por proposta do próprio agente.
 PROTECTED_CONFIG_KEYS = {"auto_apply_updates"}
@@ -38,8 +47,18 @@ async def resolve_agent(conn: asyncpg.Connection, p: Principal, slug: str | None
 
 
 def _check_grant(p: Principal, scopes: list[str]) -> None:
-    if _ELEVATED_SCOPES & set(scopes) and not p.has("admin"):
-        raise PermissionDenied("Só uma chave admin pode dar os escopos 'admin' ou 'agents:manage' a um agente.")
+    """Dar (ou alcançar) escopos elevados num agente. 'admin' só com uma chave admin: OAuth nunca concede
+    admin, e uma conexão que criasse um agente admin cunharia uma chave admin pelo issue_agent_key.
+    'agents:manage' também com uma conexão OAuth de administrador da dash (plan-web-44): é o papel da
+    pessoa que conta, não o tipo da credencial."""
+    if not _ELEVATED_SCOPES & set(scopes) or p.has("admin"):
+        return
+    if "admin" in scopes:
+        raise PermissionDenied("Só uma chave admin pode dar o escopo 'admin' a um agente.")
+    if not (p.kind == "person" and p.owner_role == "admin" and p.has("agents:manage")):
+        raise PermissionDenied(
+            "Só uma chave admin ou um administrador da dash pode dar o escopo 'agents:manage' a um agente."
+        )
 
 
 def _check_collections(p: Principal, collections: list[str] | None) -> None:
@@ -59,6 +78,59 @@ def _check_reach(p: Principal, agent: asyncpg.Record | dict) -> None:
     as coleções dele — senão quem tem agents:manage herdaria um privilégio que não tem."""
     _check_grant(p, list(agent["scopes"]))
     _check_collections(p, list(agent["allowed_collections"]))
+
+
+async def act_as(conn: asyncpg.Connection, p: Principal, slug: str) -> Principal:
+    """Conexão "Eu mesmo" agindo como um agente (plan-web-44). Devolve um Principal que É o agente no resto
+    do request: autoria (`agent:<slug>`), coleções do agente e escopos = agente ∩ conexão — o que não cabe
+    na conexão não é herdado, nunca recusa a chamada por isso. Só conexão de pessoa cujo dono é admin da
+    dash; chaves e agentes seguem o caminho de gestor (`resolve_agent`)."""
+    if p.kind != "person":
+        raise PermissionDenied("Só uma conexão de pessoa age como um agente.")
+    if p.owner_role != "admin":
+        raise PermissionDenied("Só administradores agem como um agente.")
+    row = await conn.fetchrow("SELECT * FROM agents WHERE slug = $1", slug)
+    if row is None:
+        raise NotFound(f"Agente '{slug}' não encontrado.")
+    if p.allowed_agents and row["id"] not in p.allowed_agents:
+        raise PermissionDenied(f"Esta conexão não pode agir como o agente '{slug}'.")
+    if row["status"] != "active":
+        raise KBError(f"Agente '{slug}' está arquivado.")
+    # conexão restrita a pastas não assume agente que vê além delas (o agente fica com as dele)
+    _check_collections(p, list(row["allowed_collections"]))
+    scopes = expand_scopes(row["scopes"]) & expand_scopes(p.scopes)
+    if "read" not in scopes:
+        raise PermissionDenied(f"Esta conexão e o agente '{slug}' não têm escopo em comum.")
+    return dataclasses.replace(
+        p,
+        actor=f"agent:{slug}",
+        scopes=scopes,
+        agent_id=row["id"],
+        agent_slug=slug,
+        allowed_collections=tuple(row["allowed_collections"]),
+        kind="agent",
+        via=f"{p.actor} · conexão {p.connection or '?'}",
+    )
+
+
+async def acting_principal(conn: asyncpg.Connection, p: Principal, slug: str | None) -> Principal:
+    """Principal de uma tool com `agent_slug` opcional: conexão de pessoa + slug → age como o agente;
+    o próprio agente ou sem slug → sem mudança. Usado pelas tools que gravam autoria (cartões, documentos)."""
+    if not slug or slug == p.agent_slug:
+        return p
+    if p.kind == "person":
+        return await act_as(conn, p, slug)
+    if p.kind == "agent":
+        raise PermissionDenied("Um agente só age como ele mesmo.")
+    raise PermissionDenied("agent_slug só vale para uma conexão de pessoa.")
+
+
+async def context_principal(conn: asyncpg.Connection, p: Principal, slug: str | None) -> Principal:
+    """Principal das tools de contexto de agente (load_agent, remember, save_session...): conexão de pessoa
+    com slug age como o agente; chaves e agentes seguem o caminho de gestor de hoje no core."""
+    if slug and slug != p.agent_slug and p.kind == "person":
+        return await act_as(conn, p, slug)
+    return p
 
 
 def connect_command(slug: str, api_key: str) -> str:
@@ -223,7 +295,7 @@ async def create_agent(
             p.actor,
         )
         key = await create_api_key(conn, label=f"agent:{row['slug']}", scopes=[], agent_id=row["id"])
-        await audit(conn, p.actor, "agent.create", row["slug"])
+        await audit(conn, p, "agent.create", row["slug"])
     return {
         "agent": _profile(row),
         "api_key": key["api_key"],
@@ -350,7 +422,7 @@ async def archive_agent(p: Principal, slug: str, reason: str) -> dict:
             "RETURNING 1) SELECT count(*) FROM r",
             agent["id"],
         )
-        await audit(conn, p.actor, "agent.archive", slug, reason=reason)
+        await audit(conn, p, "agent.archive", slug, reason=reason)
     return {"archived": True, "slug": slug, "keys_revoked": revoked}
 
 
@@ -385,7 +457,7 @@ async def issue_agent_key(p: Principal, slug: str, label: str | None = None) -> 
         agent = await resolve_agent(conn, p, slug)
         _check_reach(p, agent)  # a chave herda os escopos e as coleções do agente
         key = await create_api_key(conn, label=label or f"agent:{slug}", scopes=[], agent_id=agent["id"])
-        await audit(conn, p.actor, "agent.key.issue", slug, prefix=key["prefix"])
+        await audit(conn, p, "agent.key.issue", slug, prefix=key["prefix"])
     return {
         **key,
         "api_key_notice": "Guarde a chave agora: ela não será exibida novamente.",
@@ -414,7 +486,7 @@ async def revoke_agent_key(p: Principal, key_prefix: str) -> dict:
             if row["agent_id"] is not None:
                 _check_reach(p, row)  # escopos e coleções do agente dono da chave
         await conn.execute("UPDATE api_keys SET revoked_at = now() WHERE id = ANY($1)", [r["id"] for r in rows])
-        await audit(conn, p.actor, "key.revoke", key_prefix)
+        await audit(conn, p, "key.revoke", key_prefix)
     return {"revoked": len(rows), "prefix": key_prefix}
 
 
@@ -487,7 +559,7 @@ async def propose_agent_update(
         auto_applied = autonomy and not review_required
         await audit(
             conn,
-            p.actor,
+            p,
             "agent.propose",
             agent["slug"],
             proposal_id=proposal_id,
@@ -553,7 +625,7 @@ async def review_agent_update(p: Principal, proposal_id: int, approve: bool, not
                 p.actor,
                 note,
             )
-            await audit(conn, p.actor, "agent.proposal.reject", agent["slug"], proposal_id=proposal_id)
+            await audit(conn, p, "agent.proposal.reject", agent["slug"], proposal_id=proposal_id)
             return {"proposal_id": proposal_id, "status": "rejected"}
         changes = {k: prop[k] for k in ("system_prompt", "description", "config") if prop[k] is not None}
         if note:

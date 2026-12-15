@@ -52,7 +52,7 @@ async def update_settings(p: Principal, integration_id: str, board_id: str, foll
     settings = await _settings(board_id, follow)
     async with pool().acquire() as conn, conn.transaction():
         await conn.execute("UPDATE integrations SET settings = $2 WHERE id = $1", uuid.UUID(row["id"]), settings)
-        await audit(conn, p.actor, "integration.settings", row["id"], provider=PROVIDER, **settings)
+        await audit(conn, p, "integration.settings", row["id"], provider=PROVIDER, **settings)
     return await integrations.get_integration(p, integration_id)
 
 

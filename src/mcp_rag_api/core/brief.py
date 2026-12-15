@@ -38,7 +38,7 @@ async def set_brief(p: Principal, collection: str, document_id: str | None) -> d
                 if owner != col["id"]:
                     raise KBError("O resumo precisa ser uma nota da própria pasta principal.")
             await conn.execute("UPDATE collections SET brief_document_id = $2 WHERE id = $1", col["id"], doc_uuid)
-            await audit(conn, p.actor, "collection.brief", collection, document_id=document_id)
+            await audit(conn, p, "collection.brief", collection, document_id=document_id)
     return {"collection": collection, "brief_document_id": document_id}
 
 
